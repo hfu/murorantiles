@@ -144,6 +144,51 @@ def read_geojson(source: Path, bbox: tuple[float, float, float, float]):
     return collection, counts, time.perf_counter() - start, sorted(seen_srs), height_values
 
 
+def source_files(path: Path) -> list[Path]:
+    if path.is_file():
+        return [path]
+    if path.is_dir():
+        files = sorted(path.glob("*_bldg_6697_op.gml"))
+        if files:
+            return files
+    raise FileNotFoundError(f"No Muroran building GML found at {path}")
+
+
+def read_sources(paths: list[Path], bbox: tuple[float, float, float, float]):
+    collection = {"type": "FeatureCollection", "features": []}
+    counts = Counter()
+    heights = []
+    srs_names = set()
+    elapsed = 0.0
+    for path in paths:
+        part, part_counts, part_elapsed, part_srs, part_heights = read_geojson(path, bbox)
+        collection["features"].extend(part["features"])
+        counts.update(part_counts)
+        heights.extend(part_heights)
+        srs_names.update(part_srs)
+        elapsed += part_elapsed
+    return collection, counts, elapsed, sorted(srs_names), heights
+
+
+def input_digest(paths: list[Path]) -> str:
+    if len(paths) == 1:
+        digest = hashlib.sha256()
+        with paths[0].open("rb") as source:
+            for block in iter(lambda: source.read(1024 * 1024), b""):
+                digest.update(block)
+        return digest.hexdigest()
+    digest = hashlib.sha256()
+    for path in paths:
+        digest.update(path.name.encode("utf-8"))
+        digest.update(b"\0")
+        file_hash = hashlib.sha256()
+        with path.open("rb") as source:
+            for block in iter(lambda: source.read(1024 * 1024), b""):
+                file_hash.update(block)
+        digest.update(file_hash.digest())
+    return digest.hexdigest()
+
+
 def command_version(command: list[str]) -> str:
     result = subprocess.run(command, check=True, capture_output=True, text=True)
     return (result.stdout or result.stderr).strip().splitlines()[0]
@@ -157,10 +202,11 @@ def main() -> None:
                         metavar=("WEST", "SOUTH", "EAST", "NORTH"))
     parser.add_argument("--zoom", type=int, default=DEFAULT_ZOOM)
     args = parser.parse_args()
-    if not args.input.exists():
+    if not args.input.exists() and args.input == ROOT / SOURCE_RELATIVE:
         download_source(args.input)
-    digest = hashlib.sha256(args.input.read_bytes()).hexdigest()
-    if digest != SOURCE_SHA256:
+    inputs = source_files(args.input)
+    digest = input_digest(inputs)
+    if len(inputs) == 1 and inputs[0].name == SOURCE_RELATIVE.name and digest != SOURCE_SHA256:
         raise SystemExit(f"Input SHA-256 mismatch: {digest}")
     for executable in ("tippecanoe", "pmtiles"):
         if shutil.which(executable) is None:
@@ -172,7 +218,7 @@ def main() -> None:
     mbtiles_path = outdir / "muroran-m0.mbtiles"
     pmtiles_path = outdir / "muroran-m0.pmtiles"
     bbox = tuple(args.bbox)
-    collection, counts, extract_seconds, srs_names, heights = read_geojson(args.input, bbox)
+    collection, counts, extract_seconds, srs_names, heights = read_sources(inputs, bbox)
     serialize_started = time.perf_counter()
     geojson_path.write_text(json.dumps(collection, separators=(",", ":")), encoding="utf-8")
     geojson_seconds = time.perf_counter() - serialize_started
@@ -212,8 +258,9 @@ def main() -> None:
         "official_citygml_zip_url": "https://assets.cms.plateau.reearth.io/assets/ab/da35f0-8c55-43d1-ad9e-1689bbc084a8/01205_muroran-shi_city_2022_citygml_4_op.zip",
         "official_citygml_zip_size_bytes": 238403680,
         "input_url": SOURCE_URL,
-        "input_file": str(args.input),
-        "input_size_bytes": args.input.stat().st_size,
+        "input_files": len(inputs),
+        "input_path": str(args.input),
+        "input_size_bytes": sum(path.stat().st_size for path in inputs),
         "input_sha256": digest,
         "crs_srs_names": srs_names,
         "bbox_wsen": bbox,

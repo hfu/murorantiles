@@ -3,38 +3,57 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="MuroranTiles: GLB building tiles in a standard PMTiles archive.">
-  <title>MuroranTiles — Muroran 3D building tiles</title>
+  <meta name="description" content="PLATEAU Muroran LOD1 building geometry in Draco GLB and PMTiles, rendered with MapLibre GL JS.">
+  <title>MuroranTiles — Compact 3D buildings in everyday map tiles</title>
   <style>
-    :root { color-scheme: dark; font: 16px/1.6 system-ui, sans-serif; }
-    body { margin: 0; min-height: 100vh; color: #eef2ee; background:
-      radial-gradient(ellipse at 75% 5%, #87482f 0, transparent 38%), #111815; }
-    main { max-width: 760px; margin: 0 auto; padding: 12vh 24px 64px; }
-    .eyebrow { color: #ffb15e; letter-spacing: .14em; text-transform: uppercase; font-size: 12px; }
-    h1 { margin: 8px 0 4px; font-size: clamp(40px, 8vw, 72px); letter-spacing: -.05em; }
-    .tagline { color: #ffcb87; font-size: 19px; }
-    p { max-width: 58ch; color: #c4cdc6; }
-    nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin: 36px 0; }
-    a.card { display: block; padding: 18px; border: 1px solid #ffffff25; border-radius: 12px;
-      color: inherit; text-decoration: none; background: #ffffff0b; }
-    a.card:hover { border-color: #ffb15e; background: #ffffff12; }
-    a.card strong { display: block; color: #ffcb87; font-size: 18px; }
-    small { color: #abb7ae; }
-    footer { margin-top: 48px; color: #9ba89e; font-size: 13px; }
+    :root { color-scheme: dark; font: 16px/1.65 system-ui, sans-serif; }
+    body { margin: 0; min-height: 100vh; color: #f1f1e9; background:
+      radial-gradient(ellipse at 78% 3%, #9a583b 0, transparent 35%), #111815; }
+    main { width: min(900px, calc(100% - 40px)); margin: 0 auto; padding: 11vh 0 56px; }
+    .eyebrow { color: #e2ad6e; letter-spacing: .16em; text-transform: uppercase; font-size: 11px; }
+    h1 { margin: 9px 0 0; font-size: clamp(42px, 8vw, 76px); line-height: 1; letter-spacing: -.055em; }
+    .tagline { margin-top: 15px; color: #f0c27f; font-size: clamp(18px, 3vw, 24px); }
+    .lead { max-width: 62ch; margin-top: 24px; color: #d0d3c9; font-size: 18px; }
+    .map-link { display: inline-flex; align-items: center; gap: 10px; margin: 22px 0 38px; padding: 12px 18px;
+      border: 1px solid #f0c27f70; border-radius: 9px; color: #161811; background: #eab969;
+      text-decoration: none; font-weight: 700; box-shadow: 0 6px 24px #0005; }
+    .map-link:hover { background: #ffdc97; }
+    .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 0 0 34px; }
+    .fact { padding: 14px; border: 1px solid #ffffff20; border-radius: 10px; background: #ffffff09; }
+    .fact strong { display: block; color: #f0c27f; font-size: 20px; font-variant-numeric: tabular-nums; }
+    .fact span { color: #aeb9b0; font-size: 12px; }
+    h2 { margin: 26px 0 6px; font-size: 17px; }
+    p { max-width: 68ch; color: #bdc7be; }
+    code { color: #f0c27f; }
+    footer { margin-top: 42px; border-top: 1px solid #ffffff1c; padding-top: 15px; color: #9da89f; font-size: 12px; }
+    footer a { color: #e2ad6e; }
   </style>
 </head>
 <body>
   <main>
-    <div class="eyebrow">Muroran · Hokkaido · Prototype</div>
+    <div class="eyebrow">Muroran · Hokkaido · PLATEAU</div>
     <h1>MuroranTiles</h1>
-    <div class="tagline">3D Tiles for the rest of us.</div>
-    <p>室蘭の建物を、いつものXYZタイルとPMTilesで届ける小さな実験です。いまは同じ261棟を使い、MapLibreのMVT押し出しと、GLBを格納したPMTilesを比べています。</p>
-    <nav>
-      <a class="card" href="./abcd.html"><strong>A / D 建物比較</strong><small>GLB・Draco・PMTiles・立体表示</small></a>
-      <a class="card" href="./mvt.html"><strong>MVT押し出し</strong><small>Variant A・MapLibre fill-extrusion</small></a>
-    </nav>
-    <p>PLATEAU Muroran CityGMLから選んだ小さな範囲の試作です。数値と設計判断はリポジトリのREADMEと実験記録にあります。</p>
-    <footer>Prototype only · Not a tile format standard · Source data attribution appears in the map.</footer>
+    <div class="tagline">Compact 3D buildings in everyday map tiles.</div>
+    <p class="lead">室蘭の建物をDraco圧縮GLBにし、いつものXYZタイルとしてPMTilesに収録。専用の3Dタイルサーバーを運用せず、MapLibre GL JSとbvmapの上で市全域を立体表示する提案です。</p>
+    <a class="map-link" href="./citywide.html">室蘭市全域の3Dを見る <span aria-hidden="true">↗</span></a>
+    <section class="facts" aria-label="Muroran D prototype measurements">
+      <div class="fact"><strong>55,906</strong><span>LOD1 buildings</span></div>
+      <div class="fact"><strong>8.34 MiB</strong><span>z13–16 PMTiles</span></div>
+      <div class="fact"><strong>0.12 px</strong><span>z16 quantization bound at display z18</span></div>
+    </section>
+    <h2>提案の中身</h2>
+    <p>PLATEAU CityGMLのLOD1形状を、タイルごとのDraco圧縮GLBに変換します。PMTilesは標準のXYZアドレスを保ち、タイルを必要な範囲だけ読み出せます。GLBには建物IDや個別属性を持たせず、位置と形状に絞っています。</p>
+    <p>表示ズーム13から建物が現れ、13.8で全表示します。データズーム13〜16を表示ズーム13〜22で試験中です。z12は比較用の実験に残し、製品アーカイブには含めません。z13未満はbvmapの2D地図に任せます。地図の位置・ズーム・俯角・方位はURLの <code>#map</code> に保存されます。</p>
+    <h2>標準形式の上に組み立てる</h2>
+    <p>配布はPMTiles v3、建物ペイロードは通常のglTF 2.0 GLBとDracoです。MapLibre向けの小さなGLB表示層で描画します。CityGMLからGLBを取り出す経路を保つため、将来Cesiumなど別のglTF対応レンダラーから読む可能性も残します。Cesiumでの読み込みはまだ検証していません。</p>
+    <h2>データとライセンス</h2>
+    <p>建物データの出典は国土交通省 PLATEAU「室蘭市（2022年度）」です。PLATEAUデータの利用条件と出典表示は、プロジェクト自身のソフトウェアライセンスとは別に適用されます。</p>
+    <footer>
+      <a href="https://github.com/hfu/murorantiles">ソースコードと実験記録</a>
+      · Project materials: CC0 1.0
+      · PLATEAU source data: attribution required
+      · MuroranTiles is an experiment, not a standard
+    </footer>
   </main>
 </body>
 </html>

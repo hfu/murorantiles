@@ -1,170 +1,44 @@
 # Architecture
 
-Status: proposal for the first Muroran experiment. This is not a specification.
+MuroranTiles turns PLATEAU building geometry into compact, ordinary XYZ-addressed GLB tiles, packages them in PMTiles, and renders them with MapLibre GL JS. This is a working proposal, not a tile standard.
 
-## Goal
+## Product path
 
-Distribute 3D building geometry in familiar XYZ map tiles, package the tile payloads in one PMTiles file, and render the tiles in a browser without a dedicated 3D tileset server.
+Official CityGML building files
+→ read LOD0 footprints and LOD1 solids
+→ select all buildings in the fixed city bounds
+→ project vertices to EPSG:3857 and tile-local metres
+→ assign each complete building to one deterministic tile per zoom
+→ write one plain GLB per occupied tile
+→ quantize and Draco-compress the GLB
+→ package the unchanged GLB bytes in PMTiles v3
+→ fetch by XYZ and render in a MapLibre custom layer.
 
-The project deliberately does not attempt to preserve all CityGML semantics. Compactness, predictable tile access, portability, and browser rendering take priority.
+The reproducible entry point is scripts/build_citywide_d.py. The script fetches only the 100 building GML members when absent, builds all requested zooms in one source pass, compresses D, packages/verifies the archive, and writes the viewer's tile index. Source data and intermediate meshes stay under ignored data/ and build/ paths.
 
-## Conceptual pipeline
+## Current Muroran configuration
 
-```text
-Muroran CityGML
-      |
-      v
-CityGML reader / geometry extraction
-      |
-      +-------------------------------+
-      |                               |
-      v                               v
-MVT baseline                     Building meshes
-      |                               |
-      v                               v
-MVT tiles                       XYZ assignment
-      |                               |
-      v                               v
-PMTiles (MVT)                   GLB per tile
-                                      |
-                                      v
-                              GLB optimization
-                            (quantization / meshopt / Draco)
-                                      |
-                                      v
-                              PMTiles (Unknown)
-      |                               |
-      +---------------+---------------+
-                      |
-                      v
-              Browser map + renderer
-```
+- Source: PLATEAU Muroran City, 2022 fiscal year, CityGML v4 / product specification 4.1.
+- Horizontal/vertical source coordinates: EPSG:6697, axis order inspected in the actual GML. Source Z is carried through without datum correction.
+- Buildings: 55,906 usable LOD1 solids. GML inner rings are retained and triangulated.
+- Tile ownership: a building's representative footprint point selects its XYZ tile. The full building stays in one tile; no mesh clipping.
+- Product data zooms: z13 (13 tiles), z14 (38), z15 (114), and z16 (369). z12 remains a comparison control and is excluded from the product archive. The viewer selects the corresponding data tier at map zooms 13–16 and reuses z16 through display zoom 22.
+- Buildings fade in from display zoom 13 to 13.8; below 13 the basemap supplies 2D context. A display cap of 18 is the current precision-based recommendation. The page stays adjustable to 22 while visual review continues.
+- Local coordinates use +X east, +Y up, +Z south, in metres relative to the Web Mercator tile centre. The renderer swaps the model axes once into MapLibre's east/south/up frame.
+- GLB has merged geometry and no per-building IDs or semantic properties.
 
-The MVT and GLB archives remain separate at first. This keeps each archive's PMTiles tile type unambiguous and lets the browser choose the rendering path.
+## Container and payload
 
-## Source data: Muroran
+The archive is standard PMTiles v3, tile type Unknown (0), tile compression None. Each tile is the GLB binary unchanged. JSON metadata labels the application payload as MuroranTiles GLB. This convention uses the existing PMTiles container; it does not extend its specification.
 
-Candidate dataset: PLATEAU 2022 Muroran City, latest catalogue entry V4.
+GLB is standard glTF 2.0 with KHR_draco_mesh_compression. Three.js GLTFLoader and DRACOLoader currently decode it inside a small MapLibre custom layer. A smaller renderer can replace this boundary after a measured benefit. Cesium loading remains possible in principle but has not been tested.
 
-Current catalogue facts to verify against the downloaded package:
+## Browser and hosting
 
-- CityGML archive: approximately 238 MB.
-- Building models: LOD0 and LOD1.
-- LOD1 coverage: approximately 81.01 km².
-- The catalogue also lists an approximately 62 MB 3D Tiles/MVT package. Its building LOD1 layer is 3D Tiles; MVT is used for other themes such as transport and land use. Therefore it is not the building-MVT baseline required by Variant A.
+The product page is docs/index.html and the D-only map is docs/citywide.html. The map reads the D PMTiles archive directly through the PMTiles JS reader. The Stars bvmap-koicha-nightsky style and Mapterhorn Japan Bridge elevation tiles provide context.
 
-The first downloaded archive should be recorded with its exact URL, checksum, download date, internal file list, and data catalogue version. The CityGML files' metadata and `srsName` values must be inspected before choosing a coordinate transformation.
+The current four-tier archive is 8.34 MiB. GitHub Pages fits the Muroran prototype. The source repository blocks individual files over 100 MiB and Pages sites are limited to 1 GB with a soft 100 GB/month bandwidth limit. Measure Sapporo before choosing whether to move its archive to Source Cooperative or serve it through Stars Martin.
 
-PLATEAU documentation describes its standard spatial reference as JGD2011 geographic coordinates with heights referenced to Tokyo Peil / Tokyo Bay mean sea level (a compound horizontal/vertical reference). Do not assume every input file follows this without checking its metadata.
+## Experiment history
 
-## Tile addressing
-
-- Use standard XYZ / Web Mercator addressing (`z/x/y`).
-- Tile address is external to GLB; it is known from the PMTiles directory and request URL.
-- Choose the initial zoom after inspecting Muroran building density and target tile size. Use one zoom for the first GLB prototype; add lower-zoom generalization only after measurement.
-- Use deterministic tile ownership. The first candidate is whole-building ownership by a representative point (e.g. centroid or an interior point), not mesh clipping.
-- A building may extend across a tile boundary. Its full mesh remains in its owner tile. The renderer must request the neighbouring tile(s) needed for the view, or the ownership strategy must be revised if seams are visible.
-
-This borrows Dorayaki's principle that spatial address and tile payload are separate. It does not require reusing its point-cloud voxelization logic.
-
-## Coordinate frame and GLB
-
-Do not store global-scale coordinates directly in vertex positions.
-
-For each tile:
-
-1. Determine a deterministic local origin from the tile address, preferably the tile centre or north-west corner in a defined projected/metric frame.
-2. Transform source coordinates into a local metric frame with east, north/south, and up axes.
-3. Store vertex positions relative to that origin.
-4. Record the origin, coordinate reference, and vertical reference in archive-level metadata or a small tile placement record.
-5. Convert axis conventions explicitly. glTF uses a right-handed coordinate system with Y up; the chosen local convention and conversion must be documented and tested.
-
-The exact transformation must be selected only after inspecting the actual CityGML CRS. If source coordinates are geographic, use a proper projection or a tile-local tangent/metric frame; do not apply a single flat approximation over the whole city without measuring its error.
-
-## MVT baseline (Variant A)
-
-Generate a building polygon layer from the same selected CityGML building population used for the GLB experiment.
-
-Minimum useful attributes:
-
-- `height` in metres, suitable for MapLibre `fill-extrusion-height`;
-- optionally `min_height` if the source has a meaningful base elevation;
-- optionally a stable feature identifier for diagnostics, not as a semantic preservation goal.
-
-Use MapLibre fill-extrusion for display. Keep MVT properties minimal. Test whether the MVT is generated by PLATEAU GIS Converter or by a simpler conversion pipeline; choose by reproducibility, geometry correctness, and output size.
-
-MVT extrusion is a baseline, not a claim of visual equivalence to the full LOD1 geometry. Report geometry differences explicitly.
-
-## GLB payload
-
-Each GLB tile contains the complete meshes assigned to that XYZ tile. No MLT envelope is required.
-
-Initial optimization variants:
-
-- B: plain GLB;
-- C: GLB with position quantization and meshopt compression;
-- D: GLB with position quantization and Draco compression.
-
-The exact encoder and extension combinations are experimental. Verify that each target browser renderer supports the extensions used. A GLB loader parses the file and prepares GPU buffers; it is not a raw shader input.
-
-Texture compression is out of the first experiment unless the source dataset actually contains textures relevant to the selected building LOD. Avoid paying for an unnecessary texture pipeline.
-
-## PMTiles packaging
-
-Proposed archive convention:
-
-- PMTiles version: 3;
-- tile type: `Unknown` (0);
-- tile compression: `None`;
-- tile bytes: the GLB file bytes, unchanged;
-- archive metadata: identifies `murorantiles` payload, format `glb`, convention version, XYZ scheme, source dataset/version, coordinate reference, vertical reference, and build parameters.
-
-This is not a new PMTiles tile type and not a change to the PMTiles specification. It is a convention for interpreting unknown binary tile payloads. Confirm that the selected PMTiles reader, server, and HTTP Range path pass the bytes through unchanged.
-
-Keep the MVT archive separate and use the standard MVT tile type.
-
-## Browser path
-
-- MapLibre GL JS provides the basemap, camera, and MVT baseline.
-- The GLB path fetches PMTiles tiles by z/x/y using a PMTiles reader API.
-- A glTF loader and Three.js (or another established renderer) load and render the GLB content.
-- Integrate the 3D renderer through a MapLibre custom layer or a clearly separated overlay with a shared camera transform.
-- Do not build a custom GLB decoder or mesh shader in the first implementation.
-
-## ABCD benchmark protocol
-
-Use the same city area, source buildings, tile addresses, camera viewpoints, browser, and device for all variants.
-
-| Variant | Representation |
-| --- | --- |
-| A | MVT footprint + height extrusion |
-| B | Plain GLB |
-| C | Quantized GLB + meshopt |
-| D | Quantized GLB + Draco |
-
-Record:
-
-- total PMTiles archive bytes;
-- number of tiles and tile-size median / p95 / maximum;
-- bytes fetched for fixed camera paths and views;
-- parse/decode time;
-- GPU upload time;
-- time to first useful frame;
-- frame rate / frame time during fixed interactions;
-- visual defects, including tile-edge gaps and orientation/height errors.
-
-Also retain the official Muroran 3D Tiles package as an external reference, but do not mix its different packaging, hierarchy, or content into the controlled ABCD comparison.
-
-## Reuse from Dorayaki
-
-Candidate concepts or modules to inspect and selectively reuse:
-
-- PMTiles v3 writer and streaming file writer;
-- XYZ address / tile geometry utilities;
-- deterministic tile-local coordinate-frame approach;
-- build manifests, resumable staged builds, and byte/size reporting;
-- browser tile selection, streaming, and MapLibre custom-layer lifecycle patterns.
-
-Do not reuse Dorayaki's MLT frame, Surfel Block, Gaussian fitting, voxel accumulation, or surfel GPU renderer. Those solve a different payload problem.
-
-Avoid premature shared packages. Copying a small, well-understood module with attribution and license compliance is preferable to creating a shared abstraction before both projects demonstrate the same need.
+MVT extrusion A and the B/C/D compression variants remain documented as comparison evidence in documents/experiments.md. The product build produces D only. E011 compares A and D for whole-city z16; E012 records the original z12 control; E013 records the repaired geometry, z13–16 tier measurements and precision analysis. Durable choices are in documents/decisions.md.
