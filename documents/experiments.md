@@ -1,0 +1,417 @@
+# Experiments
+
+Record measured results, including failed attempts. Do not replace measurements with estimates without labelling them.
+
+## E000 — Initial testbed assessment
+
+**Date:** 2026-12-01
+**Status:** Catalogue-level research; package not yet downloaded or inspected.
+
+### Dataset candidate
+
+PLATEAU 2022 Muroran City, current catalogue entry V4.
+
+Catalogue-reported facts:
+
+- CityGML V4 archive: approximately 238 MB.
+- Building models: LOD0 and LOD1.
+- LOD1 coverage: approximately 81.01 km².
+- Existing 3D Tiles/MVT archive: approximately 62 MB.
+- In that existing delivery, building LOD1 is 3D Tiles; MVT is used for transport, land use, and other themes. This is not an existing building-MVT baseline.
+
+Sources:
+
+- https://search.ckan.jp/datasets/www.geospatial.jp__ckan__dataset%3Aplateau-01205-muroran-shi-2022
+- https://docs.plateauview.mlit.go.jp/datasets/citygml/
+
+### Next actions
+
+1. Download the V4 CityGML archive and record its exact URL, date, size, and SHA-256.
+2. Inspect the archive's `README`, metadata, product specifications, building GML files, `srsName`, and height reference.
+3. Identify a small representative test area with a useful mix of building sizes and densities.
+4. Generate the first building MVT layer with minimum properties (`height`, and `min_height` only where justified).
+5. Package and render it as Variant A before writing the GLB pipeline.
+
+### Measurements
+
+No local conversion or rendering measurements have been made yet.
+
+---
+
+## E001 — M0 building MVT baseline (Variant A)
+
+**Date:** 2026-12-02
+**Status:** Successful first M0 prototype; build, PMTiles verification, Range delivery, and browser rendering confirmed.
+
+### Source data and terms
+
+- Dataset: 3D都市モデル（Project PLATEAU）室蘭市（2022年度）, CityGML v4, 3D都市モデル標準製品仕様書第4.1版.
+- Dataset page: https://www.geospatial.jp/ckan/dataset/plateau-01205-muroran-shi-2022
+- Official CityGML ZIP URL: https://assets.cms.plateau.reearth.io/assets/ab/da35f0-8c55-43d1-ad9e-1689bbc084a8/01205_muroran-shi_city_2022_citygml_4_op.zip
+- Catalog-reported full ZIP size: 238,403,680 bytes. The full ZIP was deliberately not downloaded, so its SHA-256 is **not measured**. The official catalog/API does not publish a checksum.
+- The official CityGML file API lists 100 building GML mesh files for Muroran; each reports `maxLod: 1`. The selected file contains 1,445 `bldg:Building` features with `lod0RoofEdge` and `lod1Solid` geometry.
+- Selected source file URL: https://assets.cms.plateau.reearth.io/assets/ab/da35f0-8c55-43d1-ad9e-1689bbc084a8/01205_muroran-shi_city_2022_citygml_4_op/udx/bldg/63403777_bldg_6697_op.gml
+- Selected input size: 13,119,657 bytes; SHA-256: `48af0e554dfa37de6d75b483aab20b91f6c793744a5ea9da35e7f010013feca2`.
+- The catalog's `license_id` is `plateau`, referring to the PLATEAU Site Policy. It states that source attribution is required; use the attribution form “出典：国土交通省 PLATEAUウェブサイト（当該ページのURL）”. The dataset metadata says use is free, including commercial use. This is separate from the repository's CC0 1.0 `LICENSE`.
+- Official metadata/API: https://api.plateauview.mlit.go.jp/datacatalog/plateau-datasets and https://api.plateauview.mlit.go.jp/datacatalog/citygml/01205
+- Coordinate metadata observed in the actual GML: `srsName="http://www.opengis.net/def/crs/EPSG/0/6697"`, including the envelope and geometry. Under PLATEAU standard 4.1 this is JGD2011 geographic latitude/longitude plus JGD2011 vertical height (Tokyo Peil / Tokyo Bay mean sea level); the file stores coordinate tuples in latitude, longitude, height order. GeoJSON output swaps the first two ordinates to longitude, latitude. No vertical coordinate is used for this 2.5D MVT, and no horizontal datum transformation is applied.
+- Relevant source fields: `bldg:lod0RoofEdge` is the footprint geometry; `bldg:measuredHeight` is in metres and means the measured height from the building's lowest ground point to its highest point. The source also has `bldg:lod1Solid` geometry. `uro:buildingID` provides a stable building identifier.
+- PLATEAU references: https://www.mlit.go.jp/plateau/learning/tpc03-4/ (coordinate and height reference); https://www.mlit.go.jp/plateaudocument02/tocC/tocC_03/tocC_03_02/tocC_03_02_03/ (measuredHeight definition); https://www.mlit.go.jp/plateau/site-policy/ (attribution policy).
+
+### Fixed area and representation
+
+- Input mesh: `63403777_bldg_6697_op.gml`; the file envelope is approximately 140.962479–140.975073°E, 42.308268–42.316847°N.
+- Selection bounds (west, south, east, north): **140.970, 42.311, 140.973, 42.314**.
+- Selection rule: keep full LOD0 footprint polygons whose Shapely representative point falls within the fixed bounds. Footprints are not clipped to the bounds.
+- Zoom: **z16 only**. The bounds straddle four XYZ tiles; PMTiles contains 4 addressed tiles.
+- Selected buildings: **275**. This is a compact, dense built-up portion of one 1 km mesh, selected from a source file with 1,445 buildings. The fixed rectangle is approximately 0.25 km by 0.33 km at this latitude. It was chosen to give a few hundred footprints and four manageable z16 tiles without downloading the whole city archive.
+- MVT properties: `height` from `bldg:measuredHeight` in metres; `buildingID` from `uro:buildingID` (fallback to `gml:id`). `min_height` is omitted.
+- MapLibre uses `fill-extrusion-height = height` and a base of zero. This is a simple height extrusion: it does not reproduce LOD1 roof geometry, slopes, footprint elevation, or terrain. Height is relative to the base used by the style, so vertical placement against TP elevation / a terrain surface is not modeled in this M0 view.
+
+### Implementation and execution
+
+- Rebuild command: `python3 scripts/build_m0.py`
+- Preview command: `python3 scripts/serve_demo.py`, then open `http://127.0.0.1:8000/demo/`.
+- The script fetches only the one selected official GML file if absent, verifies its pinned SHA-256, parses CityGML `lod0RoofEdge` and `measuredHeight`, writes GeoJSON, runs Tippecanoe at z16, and converts the MBTiles archive with the PMTiles CLI.
+- Environment: macOS 27.2.1, arm64; Python 3.9.6; Shapely 2.0.7; GDAL 3.13.1; Tippecanoe v2.79.0; PMTiles CLI 1.28.0. `mapbox_vector_tile` was installed but not used. The final build script uses Python's standard XML parser plus Shapely.
+- Exact Tippecanoe invocation generated on this checkout: `tippecanoe --force --output /Users/hfu/murorantiles/build/m0/muroran-m0.mbtiles --layer buildings --minimum-zoom 16 --maximum-zoom 16 --no-feature-limit --no-tile-size-limit --read-parallel /Users/hfu/murorantiles/build/m0/buildings.geojson`; then `pmtiles convert /Users/hfu/murorantiles/build/m0/muroran-m0.mbtiles /Users/hfu/murorantiles/build/m0/muroran-m0.pmtiles`.
+- MapLibre GL JS 6.20.0 and PMTiles JS 3.2.0 are pinned in `demo/index.html`. The demo uses the PMTiles protocol and the `https://stars.optgeo.org/style/bvmap-koicha-nightsky` style as its background. That style serves bvmap-koicha tiles encoded as MLT and includes its own GSI attribution.
+
+### Measurements
+
+| Metric | Measured result |
+| --- | ---: |
+| Full official CityGML ZIP size (catalog) | 238,403,680 bytes |
+| Downloaded source GML | 13,119,657 bytes |
+| Input SHA-256 | `48af0e554dfa37de6d75b483aab20b91f6c793744a5ea9da35e7f010013feca2` |
+| Source buildings in selected mesh file | 1,445 |
+| Selected MVT buildings | 275 |
+| Missing/invalid `measuredHeight` among selected features | 14 |
+| Failed footprint conversions in the source mesh | 0 |
+| `measuredHeight` min / median / max | 2.3 / 8.0 / 28.2 m |
+| CityGML extraction + GeoJSON write + MVT generation | 0.448 s (0.294 s extraction, 0.002 s GeoJSON write, 0.152 s Tippecanoe) |
+| PMTiles conversion | 0.038 s |
+| MBTiles intermediate size | 49,152 bytes |
+| PMTiles archive size | 10,507 bytes |
+| PMTiles archive SHA-256 | `2508ebcf5887f98416cda8e5a53517a89b4dd08b06decb2e625906fec53a667c` |
+| Tile count | 4 at z16 |
+| Tile size median / P95 / max | 1,880 / 5,125 / 5,125 bytes |
+
+Tile sizes were read from the MBTiles rows and individually fetched from the PMTiles archive with `pmtiles tile`; the four raw tile payload lengths matched exactly (476, 649, 3,111, and 5,125 bytes). `pmtiles show` and `pmtiles verify` verified PMTiles v3, tile type MVT, gzip tile compression, z16, and four addressed tiles. Decoding all four tiles yielded 344 tile features (buildings repeated across tile boundaries); 328 copies had `height`, and 16 copies corresponded to the 14 unique selected buildings without a usable height value. The browser issued HTTP 206 range requests for the archive. The MapLibre 3D view rendered the buildings over Stars' `bvmap-koicha-nightsky` MLT style at the selected Muroran location, with the basemap features visually aligned.
+
+### Follow-up
+
+1. Freeze these bounds, representative-point selection rule, and z16 as Variant A's first reference run.
+2. Use the Mapterhorn Japan Terrain PMTiles in MapLibre before M2 visual comparisons, then compare terrain samples with PLATEAU LOD1 base Z and align the A/B vertical treatment.
+
+---
+
+## Results template
+
+For each controlled run, record:
+
+- Run ID / date / commit:
+- Dataset URL / version / SHA-256:
+- Test area / bounds:
+- LOD and building count:
+- XYZ zoom range and tile count:
+- Encoder and exact version / command:
+- PMTiles archive bytes:
+- Tile-size median / p95 / maximum:
+- Fixed-view transferred bytes:
+- Parse/decode time:
+- GPU upload time:
+- Time to first useful frame:
+- Frame time / FPS:
+- Visual observations and defects:
+- Machine / OS / browser / GPU:
+- Conclusion and follow-up:
+
+---
+
+## E002 — M1 first LOD1 GLB tiles
+
+**Date:** 2026-12-02
+**Status:** Successful geometry extraction and plain-GLB generation for all four occupied z16 tiles; browser rendering and PMTiles packaging remain later milestones.
+
+### Feasibility and tool choice
+
+- Reused the pinned 13,119,657-byte PLATEAU GML from M0; no larger archive download was needed.
+- The fixed M0 population is 275 buildings. All 275 have `bldg:lod1Solid`; parsing found 1,995 exterior surface polygons, 2,888 unique source vertices, and no interior rings.
+- GDAL's generic GML driver has only partial CityGML support and is intended for simple features, so this prototype reads the already-inspected CityGML structure with the existing M0 XML/Shapely utilities and uses `gdaltransform` for the coordinate operation.
+- `gltfpack` 0.19 was available from the local npm cache and converted the per-tile OBJ meshes to ordinary GLB. Python package installation was attempted for Trimesh/pyproj but package-index DNS was unavailable; no new Python dependency was added.
+- Mago3DTiler (Gaia3D, MPL-2.0) was reviewed as an established CityGML/glTF/3D Tiles implementation. Its documented output is a 3D Tiles hierarchy/content workflow, not the direct whole-building XYZ GLB tree required here, so it was not added as a runtime dependency. Its documentation informed this feasibility review; no Mago3DTiler source code was copied. Acknowledgement is recorded in README. If code is reused later, review and follow MPL-2.0 requirements.
+- Source references: [Mago3DTiler repository](https://github.com/Gaia3D/mago-3d-tiler), [Mago3DTiler manual](https://github.com/Gaia3D/mago-3d-tiler/blob/main/MANUAL.md), [GDAL GML driver](https://gdal.org/en/stable/drivers/vector/gml.html).
+
+### Geometry and coordinate handling
+
+- Same geographic bounds as M0: 140.970, 42.311, 140.973, 42.314; z16; same 275 selected building IDs.
+- The original `srsName` remains EPSG:6697. Horizontal coordinates were transformed to EPSG:32654 (UTM zone 54N) using GDAL 3.13.1; the source Z ordinate was retained unchanged, with maximum measured transformation delta 0.00000046 m.
+- Polygon faces were triangulated in each face's local plane. Source faces deviating more than 2 cm from their fitted plane, polygons with holes, invalid polygons, and missing solids are treated as geometry failures. None occurred in this selection.
+- GLB frame: +X east, +Y up, +Z south (right-handed), metres. Per-tile origin is the projected centre of the owning z16 Web Mercator tile. Buildings remain whole and are assigned using the representative point of their M0 `lod0RoofEdge` footprint; no clipping is performed.
+- This first version projected JGD2011 source coordinates to EPSG:32654 (WGS84 / UTM 54N); E006 later replaces that local approximation with EPSG:3857 aligned to the MapLibre world plane.
+- This is actual LOD1 surface geometry, not the simplified M0 footprint extrusion. It represents 275 solids including 14 buildings for which M0 has no valid `measuredHeight`; controlled A/B comparison should either use the 261-building intersection or explicitly include/report that difference.
+
+### Execution and measurements
+
+- Command: `PATH="/Users/hfu/.npm/_npx/82dbac2faa7dcea4/node_modules/.bin:$PATH" python3 scripts/build_m1.py --gltfpack gltfpack`
+- Environment: macOS 27.2.1 arm64; Python 3.9.6; Shapely 2.0.7; GDAL 3.13.1; gltfpack 0.19.1. Khronos glTF Validator 2.0.0-dev.3.10 reported zero errors, warnings, infos, and hints for all four GLBs.
+- LOD1 parsing + projection + mesh conversion: 1.893 s total; coordinate projection 0.703 s; OBJ-to-GLB conversion 0.553 s.
+- Output: 4 GLB files, 275 buildings, 4,678 triangles, 65,308 total GLB bytes. Tile bytes: 1,744; 20,220; 2,560; 40,784. Median 11,390 bytes; nearest-rank P95 40,784 bytes; max 40,784 bytes.
+- PLATEAU LOD1 solid base Z min / median / max: 2.31 / 3.20 / 14.33 m; solid vertical extent min / median / max: 2.00 / 6.841 / 21.643 m. These are source coordinates in the inspected EPSG:6697 compound reference, not sampled terrain heights.
+- The M0 PMTiles archive is 10,507 bytes. The raw M1 GLB sum is about 6.2× that archive, but this is not yet a controlled size comparison: A is gzip-compressed MVT with a single height property and footprint representation; B is uncompressed LOD1 surfaces, and B is not yet PMTiles-packaged. M1 does not establish a winner.
+- Exact generated file list, per-tile hashes, tool strings, counts, and timings are in ignored `build/m1/metrics.json`.
+
+### Terrain source and next check
+
+- The preview now configures MapLibre's `raster-dem` and `setTerrain()` from public `https://data.source.coop/smartmaps/mapterhorn-japan-bridge/japan.pmtiles`, with Terrarium encoding and 512-pixel tiles. No terrain archive was downloaded or copied into this repository.
+- The product describes 1 m Japan DEM where available with 5 m/10 m fallbacks, encoded as `(R × 256 + G + B / 256) - 32768` metres. It is an interim bridge built from GSI data; its page records GSI attribution/approval R8JHf51 and says to check upstream Mapterhorn for the official source as coverage is updated. Display attribution is included in the map.
+- Source references: [Mapterhorn Bridge product and data details](https://source.coop/smartmaps/mapterhorn-japan-bridge), [PMTiles object URL](https://data.source.coop/smartmaps/mapterhorn-japan-bridge/japan.pmtiles), [MapLibre raster-dem source](https://maplibre.org/maplibre-style-spec/sources/), [MapLibre terrain API](https://maplibre.org/maplibre-gl-js/docs/API/classes/Map/).
+- Terrain was enabled in the ABCD comparison map. PLATEAU LOD1 base Z has not yet been compared against sampled terrain; visible alignment in the demo is positional, not a validated vertical datum match.
+
+---
+
+## E003 — M2 first ABCD comparison
+
+**Date:** 2026-12-02
+**Status:** A/B/C/D payload-size pass and browser display completed for the fixed z16 area. Candidate trade-offs are visible; controlled PMTiles and GPU/frame-time measurements remain open.
+
+### Setup and execution
+
+- Fixed area and population: E001/E002 bounds **140.970, 42.311, 140.973, 42.314**; z16; 275 IDs selected by the same footprint representative-point rule. Four occupied tiles.
+- Input: the single selected Muroran building GML file, **13,119,657 bytes**, SHA-256 `48af0e554dfa37de6d75b483aab20b91f6c793744a5ea9da35e7f010013feca2` (same source as E002; the full city ZIP was not downloaded).
+- A uses the existing M0 PMTiles archive (LOD0 footprints extruded from `measuredHeight`). B is the M1 LOD1 GLB; C uses `gltfpack` position quantization at 14 bits and `EXT_meshopt_compression`; D uses `gltf-pipeline` position quantization at 14 bits and `KHR_draco_mesh_compression`.
+- Build command:
+
+  ```sh
+  python3 scripts/build_m2.py \
+    --gltfpack /Users/hfu/.npm/_npx/82dbac2faa7dcea4/node_modules/.bin/gltfpack \
+    --gltf-pipeline /Users/hfu/.npm/_npx/82dbac2faa7dcea4/node_modules/.bin/gltf-pipeline
+  ```
+
+- Browser: `python3 scripts/serve_demo.py`, then open `http://127.0.0.1:8000/demo/abcd.html`. The page switches A/B/C/D on the same Stars style, Mapterhorn terrain, extent, and camera. It fetches all four GLBs for each B/C/D selection so reported transfer bytes are the raw payload sizes, not HTTP wire bytes.
+- Environment: macOS arm64 workspace; MapLibre GL JS 6.20.0; Three.js 0.186.1 GLTFLoader with its Meshopt decoder and Google Draco decoder; `gltfpack 0.19`; `gltf-pipeline 4.3.1`; PMTiles 3.2.0 JS for A. Browser engine build and GPU identity were not available from the in-app browser, so they are **unrecorded**.
+
+### Measurements
+
+| Variant | Tile payload total | Four-tile median / P95 / max | Browser payload transferred | GLB parse + extension decode |
+| --- | ---: | ---: | ---: | ---: |
+| A — MVT | 9,361 B raw tile payload; 10,507 B PMTiles archive | 1,880 / 5,125 / 5,125 B | not isolated from map/style/terrain traffic | MapLibre MVT processing not isolated |
+| B — plain GLB | 65,308 B | 11,390 / 40,784 / 40,784 B | 65,308 B / 4 tiles | 0.002 s |
+| C — quantized + meshopt | 21,728 B | 4,196 / 11,748 / 11,748 B | 21,728 B / 4 tiles | 0.005 s |
+| D — quantized + Draco | 15,032 B | 2,932 / 7,984 / 7,984 B | 15,032 B / 4 tiles | 0.356 s |
+
+- Relative to B's raw payload sum: C is **66.7% smaller** and D is **77.0% smaller**; D is **30.8% smaller** than C. These are one browser pass, not a repeatable benchmark distribution.
+- Across three conversion runs, C took **0.291–0.330 s** and D took **1.090–1.214 s**. B is copied from M1, so a B conversion time does not apply. Its source M1 OBJ-to-GLB stage took **0.553 s** (E002), but this was not rerun as part of the B/C/D conversion script.
+- A's archive is smaller than the raw B/C/D sums, but this is not a fair geometry-equivalent result: A omits 14 buildings without `measuredHeight`, carries LOD0 footprint extrusions, and Tippecanoe clips/duplicates features across tile boundaries; B/C/D contain full LOD1 surfaces and store each complete building once. A has 261 buildings with height and B/C/D have 275 buildings.
+- Each B/C/D was visually shown at the fixed area over terrain and aligned to the expected block pattern. The GLB renderer overrides source materials to a uniform double-sided color for this comparison. This validates approximate horizontal placement and visible geometry, not ground-height agreement.
+- GPU upload, Three.js dependency download size, HTTP wire transfer, first-useful-frame, frame time/FPS, repeated browser cold-cache variation, and terrain versus PLATEAU base-Z residual are **not measured**. A/B/C/D are not yet PMTiles-packaged together under matched archive semantics; only A's archive size is available.
+- The Khronos validator reported no errors or warnings for B/C/D; it reported two informational messages for each compressed file because this validator build did not decode/report support for `EXT_meshopt_compression` or `KHR_draco_mesh_compression`. The browser GLTFLoader did successfully load and display both C and D.
+- Geometry conversion failures: **0** in E002's 275-building LOD1 run. MVT missing-height count: **14** in A. These counts differ by representation and are recorded rather than imputed.
+
+### Current conclusion and next experiment
+
+- For this small, dense sample, C and D both substantially reduce LOD1 GLB payload bytes. D is smallest but took about 59× as long as C to parse/decode in the single observed browser pass; C is the current balanced GLB candidate. A remains an unusually compact native MapLibre baseline for this area, but the geometry is not equivalent.
+- Keep ABCD available; do not declare a final format winner from the current incomplete measurements. The matched-population follow-up is recorded in E004. Next capture repeated cold/warm browser runs and frame/GPU timing. Package GLB PMTiles only once the payload candidate is stable enough to test the archive convention.
+- Refactor the comparison viewer around a narrow GLB-loading/rendering boundary. The current Three.js adapter is intentionally temporary; investigate a feature-limited GLB/WebGL reader only after the next comparable measurement shows that Three.js materially harms size, startup, or maintenance. Any such implementation should remain limited to the GLB subset MuroranTiles emits (plus only the compression extensions the winning variant requires).
+- MapLibre core exposes a WebGL custom-layer API but does not provide a native GLTF layer; its official example uses a Three.js integration. Cesium's `Model.fromGltfAsync()` illustrates a higher-level, more complete loader/renderer API, but Cesium is not a dependency candidate for this lightweight MapLibre prototype. References: [MapLibre custom layer API](https://maplibre.org/maplibre-gl-js/docs/API/interfaces/CustomLayerInterface/), [MapLibre GLTF/Three.js example](https://maplibre.org/maplibre-gl-js/docs/examples/add-3d-tiles-3d-objects-and-models-using-threejs/), [Cesium Model API](https://cesium.com/learn/cesiumjs/ref-doc/Model.html).
+
+---
+
+## E004 — Matched 261-building ABCD control and terrain datum check
+
+**Date:** 2026-12-02
+**Status:** Same-ID A/B/C/D data generated and rendered. Population is controlled; the later E004 follow-up records the project's no-correction height-reference premise.
+
+### Setup
+
+- Fixed bounds: **140.970, 42.311, 140.973, 42.314**, approximately **0.25 km × 0.33 km** in a dense central Muroran block with small and larger buildings. z16, four occupied XYZ tiles.
+- Source GML: `63403777_bldg_6697_op.gml`, **13,119,657 bytes**, SHA-256 `48af0e554dfa37de6d75b483aab20b91f6c793744a5ea9da35e7f010013feca2`; `srsName` is `http://www.opengis.net/def/crs/EPSG/0/6697`.
+- Population: the **261** M0 footprint IDs inside the fixed bounds that also have `measuredHeight`; all 261 have usable `lod1Solid` and zero geometry failures. This excludes the 14 M0 buildings without `measuredHeight`.
+- A uses LOD0 footprint polygons and LOD1 `maxZ - minZ` as `height`; B/C/D use the same IDs' full LOD1 solids. MVT's `base_z` property stores the raw LOD1 minimum Z for investigation but the demo uses `fill-extrusion-base = 0`, which MapLibre measures from terrain ground. GLB retains the source absolute Z. The geometries remain different; E005 checks horizontal placement separately.
+- `base_z` observed in source EPSG:6697: **2.31 / 3.21 / 14.33 m** (min / median / max). LOD1 solid height: **2.014 / 6.891 / 21.643 m** (min / median / max).
+
+### Matched payload measurements
+
+| Variant | Raw tile payload total | Four-tile median / P95 / max | Archive bytes | Build/conversion time |
+| --- | ---: | ---: | ---: | ---: |
+| A — MVT | 17,894 B | 3,638.5 / 9,784 / 9,784 B | 21,190 B | extraction/matching 0.684 s; Tippecanoe 0.136 s; PMTiles conversion 0.087 s |
+| B — plain GLB | 62,860 B | 11,090 / 38,936 / 38,936 B | not packaged | M1 pipeline 1.513 s; copied from matched M1 output |
+| C — quantized + meshopt | 21,128 B | 4,110 / 11,320 / 11,320 B | not packaged | 0.312–0.525 s across three builds |
+| D — quantized + Draco | 14,616 B | 2,872 / 7,688 / 7,688 B | not packaged | 1.086–1.482 s across three builds |
+
+- Relative to B's GLB payload sum, C is **66.4% smaller**, D is **76.8% smaller**, and D is **30.8% smaller** than C. The MVT payload sum is a tile-payload comparison, not an archive-to-archive comparison. Only A's PMTiles archive is measured here.
+- The browser showed matched A MVT, C meshopt and D Draco at the same extent over the selected Stars style and Mapterhorn terrain, with no console errors. C's observed parse+decode was **0.005–0.009 s** across repeated variant loads in one session; D's was **0.091 s** in one load. These are warm-session observations, not a cold/warm benchmark. GLB payload fetched for the four local tiles equalled the file payload sum. MVT HTTP wire bytes cannot be isolated from terrain/style requests and are not measured. GPU upload and frame time remain unmeasured.
+- Visual placement in this preview is a sanity check only. The GML identifies a JGD2011 vertical height component. GSI states the 2025-04-01 move to Geodetic Datum 2024 requires choosing a correction parameter according to whether source heights derive from leveling benchmarks or triangulation benchmarks. The Mapterhorn source metadata inspected so far identifies horizontal EPSG:6668 but does not state its vertical reference. Its exact relation to the PLATEAU source heights is therefore unverified. The official JGD2011-to-JGD2024 grid file was not downloaded in this environment: the browser download safety gate did not grant access. No correction, checksum, or terrain/base residual has been measured.
+- At the time of E004, the vertical relation had not been verified and no residuals were measured. The project owner's follow-up below sets the working premise and supersedes the pending-correction recommendation. MapLibre's `fill-extrusion-base = 0` means ground-relative height when terrain is enabled; see the [MapLibre fill-extrusion style reference](https://maplibre.org/maplibre-style-spec/layers/).
+
+### Follow-up clarification
+
+- The project owner confirms PLATEAU and Mapterhorn share the intended height reference and directs that no vertical correction be applied. This supersedes the earlier unresolved-datum status above; no correction grid is part of the pipeline. An empirical terrain residual was not measured in this pass.
+
+## E005 — Position quantization and plan-view alignment check
+
+**Date:** 2026-12-02
+**Status:** Unquantized B and D/Draco variants display in a zero-pitch view. The reported scroll flicker has not yet been reproduced or attributed to a cause.
+
+- Added a `pitch` query parameter to the ABCD demo so the same fixed extent can be checked at `?pitch=0`, reducing roof parallax while checking horizontal placement.
+- Compared B (unquantized GLB, 62,860 bytes), D (14-bit Draco, 14,616 bytes), and D′ (24-bit Draco with unified position quantization, 23,232 bytes) for the same matched buildings and camera. B, D, and D′ all showed broadly aligned roof polygons in plan view; the large apparent offsets in the oblique screenshot are therefore not evidence by themselves of coarse XY quantization. This visual check does not establish sub-pixel accuracy.
+- The D′ conversion used `gltf-pipeline 4.3.1`, `-d --draco.quantizePositionBits 24 --draco.unifiedQuantization`, across four tiles; conversion took 1.299 s and the payload sum was 23,232 bytes. A 30-bit request aborted in the Draco encoder; 24 bits succeeded. D′ is 59.0% larger than the existing D payload.
+- Reproduce D′ by running `gltf-pipeline -i INPUT.glb -o OUTPUT.glb -d --draco.quantizePositionBits 24 --draco.unifiedQuantization` once for each GLB under `build/m2/matched-m1/16/`, preserving its z/x/y relative path under `build/m2/matched-quantization/D24-unified/`.
+- The 14-bit unified run produced the same 14,616-byte sum as the existing D output. It did not materially change the plan-view appearance in the side-by-side browser inspection.
+- The browser comparison used MapLibre GL JS 6.20.0 and Three.js 0.186.1. `renderer.resetState()` is already called before each Three.js render, and tiles are loaded once per variant; no speculative render-loop change was made. The official [MapLibre CustomLayerInterface documentation](https://maplibre.org/maplibre-gl-js/docs/API/interfaces/CustomLayerInterface/) says custom layers share the GL context and cannot assume GL state beyond blending/depth setup. That makes state interaction a candidate for flicker, not a confirmed cause.
+- One browser scroll event changed the camera by a large zoom step, so it was not a controlled flicker reproduction; a static screenshot cannot establish transient flicker. Flicker frequency, frame time, and GPU upload remain unmeasured. Next capture a short screen recording or add temporary frame/state instrumentation while scrolling; do not attribute flicker to Three.js or Draco until reproduced.
+
+## E006 — Trace the LOD1-to-screen geometry route
+
+**Date:** 2026-12-02
+**Status:** No large geometry corruption was found in CityGML parsing, face triangulation, OBJ→GLB, or Draco. A measurable CRS/local-scale mismatch was corrected in a separate Web Mercator aligned candidate. The oblique-view discrepancy remains visible and is not explained by that correction.
+
+### Route checks
+
+- Source selection: 261 matched buildings, 1,909 GML polygons and 2,772 unique source vertices; 4,502 triangles emitted. No geometry conversion failures or degenerate triangles. A topology audit found 0 nonmanifold edges, 0 inconsistent paired-edge directions, and positive signed volume for all 261 solids. One building has 6 unpaired boundary edges; the other 260 are closed.
+- Face construction: polygons are triangulated in a local 3D plane after CRS projection. Output OBJ triangle connectivity agrees with its plain B GLB for all 2,876 triangles in the largest tile. OBJ-to-GLB positions map one-to-one with maximum coordinate error **0.000011 m** (float32 serialization).
+- Draco decode: direct `draco3d 1.5.7` decode of the largest D tile produced the same **1,752 vertices / 2,876 triangles**. Nearest-vertex difference from plain B is **P95 0.0138 m / max 0.0164 m** for 14-bit D, and **P95 0.000038 m / max 0.000050 m** for 24-bit D′. At z16 these errors are far below a screen pixel and cannot explain the large apparent displacement.
+- Browser placement: GLB axis mapping is `x→east`, `y→up`, `z→south`; the Three.js matrix applies local meters at the tile centre using MapLibre's `meterInMercatorCoordinateUnits()`. The sign and matrix ordering are consistent with the authored `+X east, +Y up, +Z south` vertices. B′ with the corrected route renders successfully in the same demo.
+- PMTiles terrain registration: both demos set a `pmtiles://` raster-dem URL but previously registered only the local building archives with `protocol.add(...)`. Added Mapterhorn's archive to the same protocol registry in both pages. This was a definite missing link in the terrain request path. After reload, `queryTerrainElevation()` still returned exactly `0.00 m` for all 261 anchors and the browser showed no JS or console errors; therefore the terrain samples remain invalid/unexplained and are not reported as a measured terrain residual. The registration fix alone did not establish that DEM tiles returned usable elevations.
+- Browser visual check: after loading D′, the zero-pitch view showed its orange buildings broadly within the matched PLATEAU LOD0 footprint outlines. This is evidence against a large horizontal transform or Draco deformation in that view; it does not resolve the oblique-view appearance or scroll-time flicker. The matched outlines are a diagnostic overlay, not a claim that the different LOD0 and LOD1 surfaces should coincide exactly.
+- Controlled pitch/render isolation (MapLibre 6.20.0, same 261 IDs and four GLB tiles): after waiting for the page's initial map load and then selecting B, B is visible at pitch 0° but absent from the viewport at pitch 58° while its payload and parse/decode metrics report all four tiles loaded. The MVT A extrusion is visible at 58°. Replacing `defaultProjectionData.mainMatrix` with the supplied `modelViewProjectionMatrix` did not restore B. Setting the custom layer to `renderingMode = "2d"` (no shared depth buffer) also did not restore B. Both diagnostic edits were reverted. This narrows the static oblique disappearance to the GLB screen placement/render path; shared depth alone is not its cause. It does not yet identify which transform or clip stage fails.
+- MapLibre's custom-layer docs describe `defaultProjectionData.mainMatrix` as sufficient for simple layers that support Mercator only, and `renderingMode: "3d"` as sharing depth with other layers ([CustomRenderMethodInput](https://maplibre.org/maplibre-gl-js/docs/API/type-aliases/CustomRenderMethodInput/), [CustomLayerInterface](https://maplibre.org/maplibre-gl-js/docs/API/interfaces/CustomLayerInterface/)). The tests above therefore do not justify retaining the alternate matrix or 2D mode as a fix.
+
+### Coordinate mismatch found and corrected
+
+- The first route transformed source EPSG:6697 to **EPSG:32654 (WGS 84 / UTM 54N)**, then treated UTM metre deltas as if one constant `cos(latitude)` scale converted them to MapLibre Web Mercator. This is only an approximation because UTM and Web Mercator have different local scale factors.
+- Reprojecting all selected vertices through the old tile-local UTM transform and comparing to direct Web Mercator placement yielded **max 0.735 m / P95 0.629 m** horizontal residual. This is a real subpixel placement error at z16, but not large enough to explain the visible shape deformation.
+- M1 now has an EPSG:3857 aligned path: transform the source and tile centre directly to Web Mercator, then multiply local horizontal deltas by `cos(tile-centre latitude)` to express them in local ground metres. The new B′ prototype was regenerated for all 261 buildings / four tiles; geometry counts and heights are unchanged. Its plain GLB payload is **62,856 B** versus **62,860 B** in B. Visual plan-view comparison did not materially change the apparent shape. Therefore the CRS approximation is fixed, but it is not the main cause of the user's reported garbling.
+- The demo now overlays the exact matched PLATEAU LOD0 MVT footprint outlines while showing a GLB. This separates GLB roof geometry from the unrelated bvmap background building outlines. At an oblique camera, a roof above ground is expected to project away from its ground footprint; the zero-pitch view removes most of that parallax. Remaining differences between LOD0 outlines and LOD1 roof edges are source-model differences, not Draco artifacts.
+- Reproduction commands for the corrected B′ candidate:
+
+  ```sh
+  python3 scripts/build_m1.py --require-measured-height --output-dir build/m2/matched-m1-webmercator \
+    --gltfpack /Users/hfu/.npm/_npx/82dbac2faa7dcea4/node_modules/.bin/gltfpack
+  python3 scripts/build_m2.py --input-dir build/m2/matched-m1-webmercator \
+    --output-dir build/m2/matched-webmercator --m0-dir build/m2/matched-a \
+    --gltfpack /Users/hfu/.npm/_npx/82dbac2faa7dcea4/node_modules/.bin/gltfpack \
+    --gltf-pipeline /Users/hfu/.npm/_npx/82dbac2faa7dcea4/node_modules/.bin/gltf-pipeline
+  ```
+
+  Open `http://127.0.0.1:8000/demo/abcd.html?pitch=0`, select **Matched — 261 buildings**, then **B′ — Web Mercator aligned GLB**. The page keeps the same PLATEAU footprint outline layer hidden for A and visible for GLB candidates.
+
+### Conclusion and remaining check
+
+- The evidence points away from the CityGML→triangulation→OBJ→GLB→Draco data path as the source of the large apparent deformation: B preserves emitted triangles, D/D′ preserve counts and vertex placement within the measured errors, and the LOD1 solids pass basic closure/orientation checks. A prior horizontal projection approximation was measured and corrected but did not materially change the view. The zero-pitch D′ view broadly aligns with matched PLATEAU outlines. This still does not fully explain the user's oblique-view report; inspect the renderer/projection interaction next rather than increasing quantization precision again.
+- Scroll flicker remains unattributed. `renderingMode: "2d"` did not fix the static oblique disappearance, so shared depth is not sufficient to explain that symptom; scroll-time flicker still needs a controlled recording or frame instrumentation. Next isolate placement in view space by drawing a test point/box at one known building anchor using MapLibre's own `map.project` result, then compare it against the same GLB vertex transformed through the Three.js world/view matrices at pitch 0° and 58°. This separates camera/world-transform errors from mesh/decoder errors. Terrain sampling cannot currently test base intersections: after protocol registration, all 261 `queryTerrainElevation()` results remained zero. Establish actual raster-dem tile/elevation loading before using it for base comparisons; do not apply a datum correction.
+- Tool versions: Python 3.9.6, Shapely 2.0.7, GDAL 3.13.1, `gltfpack 0.19`, `gltf-pipeline 4.3.1`, Draco decoder 1.5.7, MapLibre GL JS 6.20.0, Three.js 0.186.1.
+
+### Rendering matrix axis correction
+
+- **Superseded by E008:** the first attempted basis correction swapped axes both in the model matrix and the camera anchor frame, and also swapped the tile-origin Y/Z translation components. It was incomplete; its earlier visual/projection conclusion should not be used as the final placement validation.
+
+### Reproduction
+
+```sh
+python3 scripts/build_m2_matched_mvt.py
+python3 scripts/build_m1.py --require-measured-height --output-dir build/m2/matched-m1 \
+  --gltfpack /Users/hfu/.npm/_npx/82dbac2faa7dcea4/node_modules/.bin/gltfpack
+python3 scripts/build_m2.py \
+  --input-dir build/m2/matched-m1 \
+  --output-dir build/m2/matched \
+  --m0-dir build/m2/matched-a \
+  --gltfpack /Users/hfu/.npm/_npx/82dbac2faa7dcea4/node_modules/.bin/gltfpack \
+  --gltf-pipeline /Users/hfu/.npm/_npx/82dbac2faa7dcea4/node_modules/.bin/gltf-pipeline
+python3 scripts/serve_demo.py
+```
+
+## E007 — Terrain and shared-depth isolation
+
+**Date:** 2026-12-02
+**Status:** The pitch-70° blank canvas is reproduced when the Mapterhorn DEM is loaded through the client-side PMTiles protocol. It was not reproduced when the same named Stars Japan Bridge source was consumed as ordinary XYZ/TileJSON, including with the MVT extrusion layer enabled. A core-only MapLibre page with direct Stars terrain also remained visible during pitch-70° zooming. The viewer's DEM path is now retired in favor of Stars TileJSON/XYZ; this does not implicate MapLibre GL JS core by itself. PMTiles remains the building-vector archive path.
+
+- The browser pins MapLibre GL JS **6.20.0** in both CSS and ES module URLs; GitHub's official release page identifies 6.20.0 (released 2026-11-27) as the latest release checked on 2026-12-02. Updating MapLibre is not the first response to this symptom.
+- Added a small `MapLibre terrain` checkbox to `demo/abcd.html` for repeatable on/off comparison. At the same pitch (58°), same matched 261 buildings and B′ payload (62,856 bytes across four tiles), the GLB buildings were visible with terrain off and disappeared with terrain on while `renderingMode: "3d"` shared MapLibre's depth buffer. Switching only the custom layer to `renderingMode: "2d"` made the GLBs visible with terrain on. The source setting was restored to `"3d"`; the 2D result is diagnostic only because it does not share depth with the map.
+- This isolates the static disappearance to the terrain/depth interaction, or to vertical placement relative to the terrain surface. It does not prove that the same mechanism causes the user's rapid scroll flicker. In particular, 2D visibility alone does not establish that the GLB heights agree with the rendered DEM surface.
+- Existing upstream reports worth tracking: [#1077 / #1540](https://github.com/maplibre/maplibre-gl-js/issues/1077) concerns zoom-time terrain tile flicker and was closed as fixed through #1672; [#6987](https://github.com/maplibre/maplibre-gl-js/issues/6987) reports terrain render-to-texture ordering/occlusion involving 3D extrusions; [#5318](https://github.com/maplibre/maplibre-gl-js/discussions/5318) discusses custom layers and terrain render-to-texture integration. These are related symptoms/paths, not proof of an identical GLB bug. The custom-layer GL state issue [#8132](https://github.com/maplibre/maplibre-gl-js/pull/8132) is also already fixed in the current release line.
+- A particularly close report is [#5222](https://github.com/maplibre/maplibre-gl-js/issues/5222): with terrain and a custom 3D layer, high pitch makes layers disappear, including road labels. It was filed against 5.0.0-pre9 and remains open/needs more information, so it is a matching symptom rather than a confirmed 6.20.0 regression. Important limitation: selecting A in this demo does **not** remove `GLBComparisonLayer`; the empty custom layer remains attached, so A selection alone does not exclude the custom-layer/terrain interaction.
+- Added a separate checkbox to physically remove/re-add `GLBComparisonLayer`. With terrain ON and the GLB custom layer removed, A's MVT `fill-extrusion` buildings were visible at pitch 58°. An initial pitch-75 observation showed the buildings missing while the basemap remained, but a later settled repeat at pitch 75 showed the buildings visible; treat that pitch-75-only result as intermittent/unconfirmed.
+- Controlled terrain toggle at pitch 70°, same A/261 buildings and with `GLBComparisonLayer` physically removed: terrain OFF shows both basemap and MVT extrusions; switching only terrain ON makes the whole map canvas white; switching terrain OFF restores it; switching ON reproduces the blank canvas after a 5-second wait. The browser showed no console errors, and the demo still reports the 4 MVT tiles loaded. This demonstrates that an A/MVT symptom can occur independently of GLB conversion and the GLB custom layer. Terrain/camera rendering is implicated, but the exact failing MapLibre stage is not identified.
+- Added independent MVT-layer and debug-footprint controls, and a `zoom` query parameter to the demo. The MVT control physically removes both project `fill-extrusion` definitions from the style when off (the vector sources remain registered). In the original `pmtiles://` DEM path at pitch 70° / zoom 16, the MVT layers present and GLB custom layer removed produced a white canvas; removing MVT layers restored some Stars labels but left the canvas background white. Terrain OFF restored the basemap and extrusion. These observations initially suggested a terrain × MVT layer interaction, but the direct Stars DEM comparison below shows the MVT extrusion can render with terrain ON at the same pitch when the DEM uses ordinary XYZ access.
+- With terrain ON, MVT extrusion OFF, and the matched footprint outline switched ON, the basemap lines and outline rendered at pitch 58° after several zoom-in control clicks; turning the outline OFF did not change the building/map rendering. The outline itself is not implicated by this check. A low-zoom view (`zoom=14`) showed the regional basemap without the z16 building set, consistent with no MVT extrusion being drawn at that scale; this alone does not prove why scrolling flickers.
+- Some rapid zoom-control transitions yielded a transient white canvas that later settled back to visible buildings. The 64×64 `readPixels` probe initially counted white pixels only and missed the blank state because the WebGL patch was transparent/black while the browser screenshot showed white. The probe now counts this cleared-buffer pattern as well as white and building-color pixels. It samples MapLibre render events, not every compositor/display refresh.
+- A settled repeat at pitch 75° with terrain ON showed the basemap and all 261 A buildings, so the disappearance does not follow a simple “above N degrees” threshold. Static checks at pitch 65° also showed both terrain-on and terrain-off views. The reproducible failure was specifically pitch 70° with the DEM coming through the client-side PMTiles protocol; direct Stars XYZ remained visible there.
+- The live Stars style JSON has no explicit `projection` field, and this demo's MapLibre constructor also does not set one, so it uses MapLibre's default projection. The upstream Nov 28 main-branch commit [da63c2e, “vertical-perspective not drawing the map on terrain”](https://github.com/maplibre/maplibre-gl-js/commit/da63c2effa280607fe45c2517ddf655b539c1505) is not a direct match for this default-projection setup. It was authored after the pinned 6.20.0 release (Nov 27); 6.20.0 is the latest published release checked on Dec 2. Therefore test a build containing this upstream fix only if we later reproduce the issue under `vertical-perspective`; do not attribute the current reproduction to that commit. [Official release history](https://github.com/maplibre/maplibre-gl-js/releases).
+- Added a 5-second render-event capture control in `demo/abcd.html`. It samples a 64×64 patch using WebGL `readPixels` and counts visible MVT features. At pitch 58°, terrain ON, matched A/261 buildings, and GLB custom layer physically removed, the zoom-scroll capture with the original project layers sampled 52 render events across z16.60–17.62: building pixels and MVT features were present in 52/52; white pixels were 0. With the MVT layers removed, the matched capture sampled 40 events across z16.63–17.62: building pixels/features were 0/40, white pixels were 0, and the basemap remained visible. This capture did not reproduce flicker at pitch 58°.
+- The pitch-70° 2×2 terrain/MVT check used the original PMTiles DEM source. With terrain ON, MVT ON and GLB custom layer removed, the screenshot was white and all 30/30 sampled events at z16.00–17.77 had a transparent/black 64×64 buffer patch; MVT features were 0/30. With terrain ON and MVT removed, the screenshot remained white and 27/27 events at z17.77–18.55 had the same empty patch. With terrain OFF and MVT ON, the basemap/buildings were visible; 57/57 events at z16.00–17.03 had MVT features, 18/57 showed building-colored pixels, and none had an empty patch. Terrain OFF/MVT OFF also retained the basemap, with no empty patches in 39 events at z17.03–18.80. Since the scroll runs reached different zoom ranges, treat this as strong isolation evidence rather than a pixel-identical A/B.
+- Added `demo/minimal-maplibre.html`, a core-only control using the same Stars style and direct Stars Japan Bridge TileJSON, without the PMTiles protocol, Three.js, project sources, or project layers. At pitch 70° / zoom 16 it remained visible with terrain both off and on; with direct terrain ON it remained visible after scrolling to zoom 17.72. The direct Stars TileJSON is `https://stars.optgeo.org/mapterhorn-japan-bridge`; its `tiles` template is `https://stars.optgeo.org/mapterhorn-japan-bridge/{z}/{x}/{y}`, and its encoding is `terrarium` (verified in the live Stars catalog). The [MapLibre 3D terrain example](https://maplibre.org/maplibre-gl-js/docs/examples/3d-terrain/) also uses a regular `raster-dem` TileJSON source.
+- The pitch-70° comparison sampled 57 direct-Stars render events across z16.00–17.02: MVT features were present 57/57, 17/57 had building-colored pixels in the center sample, and no event had white pixels or an empty patch. The prior PMTiles DEM route produced a white screenshot; 30/30 events across z16.00–17.77 had an empty patch and MVT features were 0/30. The direct route therefore fixes the observed blank state in this browser session while leaving the MVT PMTiles sources and extrusion enabled.
+- Exact per-tile byte equivalence between the PMTiles archive and Stars-served tiles has not been checked, so the evidence isolates the failing access path or its served bytes, not the PMTiles protocol implementation by itself. The earlier `queryTerrainElevation()` probe still returns zero and is not valid evidence for terrain-height residuals; do not apply a datum correction. The user-facing comparison viewer now has no PMTiles DEM switch and uses direct Stars XYZ.
+
+For the last two conversion tools, pass `--gltfpack` and `--gltf-pipeline` executable paths if they are not on `PATH`. Choose the same `gltfpack 0.19` and `gltf-pipeline 4.3.x` versions as the recorded build for reproduction. Open `http://127.0.0.1:8000/demo/abcd.html`; choose **Matched — 261 buildings** for the controlled population, or **Initial — 275 buildings** to inspect the first pass.
+
+For E007, open `http://127.0.0.1:8000/demo/abcd.html?pitch=70&zoom=16` for the supported direct Stars XYZ terrain path. The retired PMTiles DEM route was measured as documented above and is no longer exposed. Open `http://127.0.0.1:8000/demo/minimal-maplibre.html?pitch=70&zoom=16&terrain=1` for the core-only Stars terrain control.
+
+## E008 — GLB model-to-MapLibre axis correction
+
+**Date:** 2026-12-02
+**Status:** Corrected the GLB custom-layer transform and visually verified B/C/D/D′ at the fixed matched-building extent. The GLB payloads did not need rebuilding.
+
+- The source GLBs use `+X=east, +Y=up, +Z=south`; MapLibre's Mercator coordinates use `X=east, Y=south, Z=up`. The tile group should swap model Y/Z once. The prior code also swapped Y/Z in the camera anchor frame and exchanged the tile-origin Y/Z offsets, so the model axes and tile placement disagreed.
+- In `demo/abcd.html`, the camera anchor is now an XYZ scale-and-translation frame. The group transform performs the sole basis swap and places each tile using `tileOrigin.x/y/z` in MapLibre's matching X/Y/Z order. Source GLB vertices, quantization and compression are unchanged.
+- Manual browser check, MapLibre GL JS 6.20.0, matched 261 buildings: B/C/D/D′ each loaded all four tiles; B and D′ visually tracked the diagnostic MVT footprints at pitch 58° / zoom 17. D rendered with terrain enabled at pitch 70° / zoom 16. No CityGML or GLB rebuild was required.
+- Projection diagnostic using B′ at pitch 70° / zoom 16: MapLibre anchor **(339.83, 402.30 px)**; Three tile transform **(339.63, 405.39 px)**; residual **−0.20 px, +3.09 px**. This is consistent with corrected horizontal positioning at the tested anchor.
+- This fixes the model-to-map axis/translation bug. It does not establish that zoom-scroll flicker is fixed, nor that LOD1 roof surfaces should exactly coincide with LOD0 footprints. Keep the established controlled ABCD comparison and recheck scroll behavior separately.
+
+## E009 — ABCD narrowed to A and D
+
+**Date:** 2026-12-02
+**Status:** The controlled Muroran M2 comparison is complete for selecting the next prototype candidate. D is the primary GLB candidate; A remains the MVT control. B, C, and D′ are retired from the active viewer, with measurements retained here.
+
+### Evidence
+
+- Population and area: same **261 building IDs**, bounds **140.970, 42.311, 140.973, 42.314**, z16, four occupied tiles. A is LOD0 footprint extrusion with LOD1 height extent; B/C/D/D′ are full LOD1 solids, so the shapes are related but not geometrically equivalent.
+- Payload sizes at the time of this A/B/C/D run: **A 17,894 B raw tile payload / 21,190 B PMTiles archive; B 62,860 B; C 21,128 B; D 14,616 B; D′ 23,232 B**. D is **76.8% smaller than B**, **30.8% smaller than C**, and **18.3% smaller than A's raw tile payload**. The subsequent archive-to-archive result is recorded in E010.
+- Repeated browser parse+extension-decode observations after switching the same four tiles three times (seconds; rounded to milliseconds): B **0.003 / 0.001 / 0.001**; C **0.002 / 0.002 / 0.002**; D **0.546 / 0.043 / 0.038**; D′ **0.035 / 0.042 / 0.043**. Warm medians are approximately **B 0.001 s, C 0.002 s, D 0.043 s, D′ 0.042 s**. D's first observed 0.546 s includes some first-use work; decoder initialization/network cost was not separated. D is materially slower to decode than C, but the repeat observations were under 50 ms for all four tiles.
+- D is about **31% smaller than C** at the cost of about **21×** C's warm parse+decode time in this browser (0.043 vs 0.002 s). C is a reasonable fallback if decode latency becomes more important than the extra 6.5 kB per selected area.
+- D′ is **59.0% larger than D**. Existing decoded-vertex comparison found 14-bit D at **P95 0.0138 m / max 0.0164 m** from plain B; D′ reduces that numerical error, but both errors are far below one screen pixel at z16. Same-view browser comparison did not reveal a useful visual improvement. The 24-bit variant is not justified for this prototype.
+- After E008's axis/translation correction, the same 261-building D and D′ views track the diagnostic footprint pattern at pitch 58° / zoom 17. B/C/D/D′ each loaded four tiles. D also rendered with terrain ON at pitch 70° / zoom 16.
+- Controlled 5-second pitch-70° zoom capture with direct Stars XYZ terrain, one upward scroll from z16.00 to z16.29–16.78: A recorded **36 render events**, with building-colored pixels and MVT features in **36/36**, and white/empty samples **0/0**. D recorded **39 render events**, with building-colored pixels in **39/39**, white/empty samples **0/0**, and MVT features **0/39** as expected with its MVT layer disabled. This did not reproduce a blank frame or flicker. The probe samples MapLibre render events and a central 64×64 pixel patch, not every compositor refresh.
+
+### Decision and limits
+
+- For this compact, dense Muroran area, D is the best GLB continuation: it renders after the matrix fix, has the smallest measured full-LOD1 tile payload, and its 14-bit placement error is below visible tolerance here. Keep A as a native MapLibre control. Remove B/C/D′ from the active viewer to focus the next cycle.
+- Keep the conclusion scoped to this 261-building z16 test. A and D have different geometric semantics; this is not proof that D wins in every area or at every zoom.
+- At the time E009 was written, D had not yet been written to PMTiles. The first archive packaging and local archive checks are recorded in E010. Browser HTTP Range reads, cold-start first-use time, GPU upload time, and whole-frame/FPS behavior remain open.
+
+### Reproduction and environment
+
+- Browser: MapLibre GL JS **6.20.0**, Three.js **0.186.1** GLTFLoader + Draco decoder **1.5.7**; same workspace browser session throughout. Browser engine build and GPU identity remain unrecorded.
+- Matched sizes and conversion measurements: see E004/E005. Browser switched B/C/D/D′ three times for decode timing, then selected A and D at pitch 70° / zoom 16 and used the viewer's 5-second capture control with one wheel-up gesture.
+- No source geometry, GLB payload, or generated archive was rebuilt for E009; the only production-path correction was the JavaScript transform recorded in E008.
+
+### Earlier datum research (superseded)
+
+- The earlier GSI/EPSG investigation and proposed JGD2011-to-JGD2024 correction were superseded by the project owner's clarification recorded under E004. No height transformation is planned. A terrain residual can still be measured as a display diagnostic, without applying a datum correction.
+
+## E010 — First D GLB PMTiles archive
+
+**Date:** 2026-12-02
+**Status:** Four matched D/Draco GLBs are packaged as a PMTiles v3 archive. The PMTiles CLI verified the archive structure, its tile extraction output matches every input GLB byte-for-byte, and the browser loaded all four tiles from the archive and rendered D. Hosted delivery remains to check.
+
+- Added `scripts/package_m2_pmtiles.py`. It reads the four z16 D tiles, creates a temporary ignored MBTiles database with the GLB bytes unchanged, and invokes the established `pmtiles convert` CLI. MBTiles uses TMS row numbering at the conversion boundary; the PMTiles directory exposes the original XYZ addresses.
+- The CLI maps custom `format=glb` to PMTiles `tile_type=Unknown` (0), but its default header left `tile_compression=Unknown` (0). The script therefore uses `pmtiles edit` to explicitly set tile compression to `None` (1), consistent with direct Draco-compressed GLB bytes. The PMTiles CLI then verifies the edited archive.
+- Archive: `docs/murorantiles.pmtiles`, **15,005 B**, SHA-256 `8c65ee9aa0b364c9545a7708ebeb2acd9aa655e183d12d627d8cd2431dd27ec8`. The input payload sum is **14,616 B**; the archive contains **4** addressed tiles. Extracted tile payload sizes: median **2,872 B**, P95 **7,688 B**, maximum **7,688 B**. The matched A archive is copied to `docs/muroran-mvt.pmtiles` (21,190 B); both are small, intentionally versioned static-demo assets.
+- Compared with A's 21,190 B PMTiles archive for the same four tile addresses, D's archive is **29.2% smaller**. This is a storage comparison; A's LOD0 footprint extrusion and D's full LOD1 surfaces are not geometrically equivalent.
+- Package step: **0.1223 s** on the successful docs-output run, including MBTiles conversion, header edit, structural verification, metadata/header inspection and four byte-for-byte tile extraction checks. `pmtiles` CLI **1.28.0** (commit `9a400a68d039dfa71e1706f154139558cbd1999f`). The timed value includes local command startup and should not be treated as a general throughput benchmark.
+- PMTiles metadata identifies `murorantiles:format=glb`, convention version `1`, and no tile compression. The archive is a standard PMTiles v3 container carrying application-level GLB tile payloads; no PMTiles specification extension was introduced.
+- The active A/D demo reads D tile payloads from this PMTiles archive by z/x/y using PMTiles.js, while A uses a separate MVT PMTiles source. The browser loaded all four D tiles from `docs/abcd.html`, showed the buildings, and switched A→D without console errors. The local server implements HTTP byte ranges. A fresh-page parse+decode observation was **0.521 s**; subsequent observations in the same session were **0.063 s** and **0.040 s**. First-use decoder/network cost is not isolated, so these are observations, not a cold-start benchmark. Exact HTTP status and wire bytes were not captured.
+- The D viewer material uses `MeshStandardMaterial`, with Muroran industrial-furnace amber-gold (`#ffca55`) and strong warm key/rim lights for contrast over the dark basemap; a cool fill gives edges a second highlight. Emissive material was removed as too neon-like; the current look comes from material color and lighting. GLB geometry is unchanged. No textures or UV mapping were added.
+- The static site is prepared in `docs/`, with `index.html`, the A/D demo, the MVT control, and two small PMTiles archives. `docs/abcd-data.json` supplies the fixed tile list and measurements. The former `demo/` URLs remain local symlinks to the published pages. PMTiles' documentation says GitHub Pages can host an archive below its repository limit, but [discussion #582](https://github.com/protomaps/PMTiles/discussions/582) records intermittent Firefox/Range-cache failures. The hosted Pages URL has not yet been tested; keep this caveat visible and validate it before relying on the published reader.
+- GLB is inserted below MapLibre symbol layers so Stars place names/annotations draw over the 3D buildings. This deliberately favors label legibility over depth occlusion by the buildings; the local browser screenshot confirmed labels remain visible over the buildings.
+
+### Reproduction
+
+```sh
+python3 scripts/package_m2_pmtiles.py
+python3 scripts/serve_demo.py
+```
+
+Open `http://127.0.0.1:8000/docs/abcd.html` and switch between D and A. D reads its tiles from `docs/murorantiles.pmtiles`; the default package inputs are `build/m2/matched/D/16/{x}/{y}.glb`.

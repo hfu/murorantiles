@@ -1,0 +1,361 @@
+#!/usr/bin/env python3
+"""Build one local-coordinate GLB per occupied z/x/y tile from M0's buildings."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from collections import Counter, defaultdict
+from pathlib import Path
+
+from shapely.geometry import Polygon
+from shapely.ops import triangulate
+
+import build_m0
+
+
+ROOT = Path(__file__).resolve().parents[1]
+G = build_m0.GML
+B = build_m0.BLDG
+U = build_m0.URO
+EXPECTED_SRS = build_m0.EXPECTED_SRS
+TARGET_CRS = "EPSG:3857"  # Match MapLibre's Web Mercator world coordinates exactly.
+DEFAULT_ZOOM = build_m0.DEFAULT_ZOOM
+
+
+def tile_for(lon: float, lat: float, zoom: int) -> tuple[int, int, int]:
+    lat = max(-85.05112878, min(85.05112878, lat))
+    n = 1 << zoom
+    x = int((lon + 180.0) / 360.0 * n)
+    lat_rad = math.radians(lat)
+    y = int((1.0 - math.asinh(math.tan(lat_rad)) / math.pi) / 2.0 * n)
+    return zoom, max(0, min(n - 1, x)), max(0, min(n - 1, y))
+
+
+def tile_center(tile: tuple[int, int, int]) -> tuple[float, float]:
+    z, x, y = tile
+    n = 1 << z
+    lon = (x + 0.5) / n * 360.0 - 180.0
+    lat = math.degrees(math.atan(math.sinh(math.pi * (1.0 - 2.0 * (y + 0.5) / n))))
+    return lon, lat
+
+
+def read_solid(building: ET.Element) -> list[list[tuple[float, float, float]]]:
+    solid = building.find(f"{{{B}}}lod1Solid")
+    if solid is None:
+        raise ValueError("missing bldg:lod1Solid")
+    rings = []
+    for polygon in solid.iter(f"{{{G}}}Polygon"):
+        exterior = polygon.find(f"./{{{G}}}exterior/{{{G}}}LinearRing")
+        pos_list = exterior.find(f"{{{G}}}posList") if exterior is not None else None
+        if pos_list is None or not pos_list.text:
+            raise ValueError("LOD1 polygon has no exterior gml:posList")
+        dimension = int(pos_list.attrib.get("srsDimension", "3"))
+        values = [float(v) for v in pos_list.text.split()]
+        if dimension != 3 or len(values) % dimension:
+            raise ValueError(f"unsupported LOD1 coordinate dimension: {dimension}")
+        if polygon.find(f"./{{{G}}}interior") is not None:
+            raise ValueError("LOD1 polygon interior rings are not supported in this prototype")
+        # Actual file uses EPSG:6697 latitude, longitude, height; gdaltransform
+        # expects traditional GIS order here, so keep longitude, latitude, height.
+        ring = [(values[i + 1], values[i], values[i + 2])
+                for i in range(0, len(values), 3)]
+        if len(ring) < 4 or ring[0] != ring[-1]:
+            raise ValueError("LOD1 exterior ring is not a closed 3D ring")
+        rings.append(ring)
+    if not rings:
+        raise ValueError("LOD1 solid contains no polygons")
+    return rings
+
+
+def project_points(points: list[tuple[float, float, float]]) -> list[tuple[float, float, float]]:
+    payload = "".join(f"{x:.12f} {y:.12f} {z:.6f}\n" for x, y, z in points)
+    result = subprocess.run(
+        ["gdaltransform", "-s_srs", EXPECTED_SRS, "-t_srs", TARGET_CRS],
+        input=payload, capture_output=True, text=True, check=True,
+    )
+    rows = [tuple(map(float, line.split())) for line in result.stdout.splitlines() if line.strip()]
+    if len(rows) != len(points) or any(len(row) < 3 for row in rows):
+        raise RuntimeError(f"gdaltransform returned {len(rows)} of {len(points)} points")
+    return [(row[0], row[1], row[2]) for row in rows]
+
+
+def cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0])
+
+
+def dot(a, b):
+    return sum(x * y for x, y in zip(a, b))
+
+
+def triangulate_ring(ring: list[tuple[float, float, float]]):
+    points = ring[:-1]
+    p0 = points[0]
+    u_vec = next((tuple(p[i] - p0[i] for i in range(3)) for p in points[1:]
+                  if sum((p[i] - p0[i]) ** 2 for i in range(3)) > 1e-12), None)
+    if u_vec is None:
+        raise ValueError("degenerate LOD1 face")
+    u_len = math.sqrt(dot(u_vec, u_vec))
+    u = tuple(v / u_len for v in u_vec)
+    normal = None
+    for p in points[2:]:
+        n = cross(u_vec, tuple(p[i] - p0[i] for i in range(3)))
+        n_len = math.sqrt(dot(n, n))
+        if n_len > 1e-8:
+            normal = tuple(v / n_len for v in n)
+            break
+    if normal is None:
+        raise ValueError("collinear LOD1 face")
+    v = cross(normal, u)
+    coords2 = [(dot(tuple(p[i] - p0[i] for i in range(3)), u),
+                dot(tuple(p[i] - p0[i] for i in range(3)), v)) for p in points]
+    residual = max(abs(dot(tuple(p[i] - p0[i] for i in range(3)), normal)) for p in points)
+    if residual > 0.02:
+        raise ValueError(f"non-planar LOD1 face; maximum residual {residual:.3f} m")
+    face2d = Polygon(coords2)
+    if face2d.is_empty or not face2d.is_valid or face2d.area <= 1e-10:
+        raise ValueError("invalid projected LOD1 face")
+    orientation = 1 if face2d.exterior.is_ccw else -1
+    by_coord = {(round(x, 7), round(y, 7)): points[i] for i, (x, y) in enumerate(coords2)}
+    faces = []
+    for triangle in triangulate(face2d):
+        if not face2d.covers(triangle):
+            continue
+        tri = []
+        for xy in list(triangle.exterior.coords)[:3]:
+            key = (round(xy[0], 7), round(xy[1], 7))
+            if key not in by_coord:
+                raise ValueError("triangulation introduced a non-source vertex")
+            tri.append(by_coord[key])
+        if orientation < 0:
+            tri.reverse()
+        faces.append(tri)
+    if not faces:
+        raise ValueError("LOD1 face triangulation produced no triangles")
+    return faces
+
+
+def building_id(building: ET.Element) -> str:
+    return build_m0.building_id(building)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--input", type=Path, default=ROOT / build_m0.SOURCE_RELATIVE)
+    parser.add_argument("--output-dir", type=Path, default=ROOT / "build/m1")
+    parser.add_argument("--bbox", nargs=4, type=float, default=build_m0.DEFAULT_BBOX,
+                        metavar=("WEST", "SOUTH", "EAST", "NORTH"))
+    parser.add_argument("--zoom", type=int, default=DEFAULT_ZOOM)
+    parser.add_argument("--require-measured-height", action="store_true",
+                        help="restrict buildings to M0's non-null measuredHeight population")
+    parser.add_argument("--gltfpack", default="gltfpack",
+                        help="gltfpack executable (e.g. PATH or an explicit path)")
+    args = parser.parse_args()
+    if not args.input.exists():
+        build_m0.download_source(args.input)
+    digest = hashlib.sha256(args.input.read_bytes()).hexdigest()
+    if digest != build_m0.SOURCE_SHA256:
+        raise SystemExit(f"Input SHA-256 mismatch: {digest}")
+    for executable in ("gdaltransform", args.gltfpack):
+        if shutil.which(executable) is None and not Path(executable).is_file():
+            raise SystemExit(f"Missing required executable: {executable}")
+
+    started = time.perf_counter()
+    bbox = tuple(args.bbox)
+    collection, _, _, srs_names, _ = build_m0.read_geojson(args.input, bbox)
+    selected = {}
+    selected_anchors = {}
+    missing_measured_height = 0
+    excluded_missing_measured_height = 0
+    for feature in collection["features"]:
+        ident = feature["properties"].get("buildingID")
+        if not ident:
+            raise SystemExit("M0-selected building is missing its stable ID")
+        if feature["properties"].get("height") is None:
+            if args.require_measured_height:
+                excluded_missing_measured_height += 1
+                continue
+            missing_measured_height += 1
+        from shapely.geometry import shape
+        representative = shape(feature["geometry"]).representative_point()
+        selected[ident] = tile_for(representative.x, representative.y, args.zoom)
+        selected_anchors[ident] = (representative.x, representative.y)
+
+    raw_buildings = {}
+    coordinate_set = set()
+    stats = Counter()
+    for _, element in ET.iterparse(args.input, events=("end",)):
+        if element.tag != f"{{{B}}}Building":
+            continue
+        ident = building_id(element)
+        if ident not in selected:
+            element.clear()
+            continue
+        try:
+            rings = read_solid(element)
+            raw_buildings[ident] = rings
+            for ring in rings:
+                coordinate_set.update(ring)
+            stats["source_buildings_with_lod1"] += 1
+        except (ValueError, TypeError, OverflowError):
+            stats["geometry_failures"] += 1
+        element.clear()
+    stats["selected_buildings"] = len(selected)
+    stats["missing_lod1"] = len(selected) - len(raw_buildings)
+    if srs_names != [EXPECTED_SRS]:
+        raise SystemExit(f"Unexpected source srsName: {srs_names}")
+    if not raw_buildings:
+        raise SystemExit("No selected LOD1 solids found")
+
+    terrain_anchor_samples = [
+        {
+            "building_id": ident,
+            "lon": selected_anchors[ident][0],
+            "lat": selected_anchors[ident][1],
+            "base_z_m": min(point[2] for ring in rings for point in ring),
+        }
+        for ident, rings in sorted(raw_buildings.items())
+    ]
+
+    tiles = sorted(set(selected.values()))
+    building_z_ranges = {
+        ident: (
+            min(point[2] for ring in rings for point in ring),
+            max(point[2] for ring in rings for point in ring),
+        )
+        for ident, rings in raw_buildings.items()
+    }
+    base_elevations = [low for low, _ in building_z_ranges.values()]
+    solid_heights = [high - low for low, high in building_z_ranges.values()]
+    center_coords = {tile: tile_center(tile) + (0.0,) for tile in tiles}
+    ordered_coords = sorted(coordinate_set)
+    projection_started = time.perf_counter()
+    transformed = project_points(ordered_coords + [center_coords[t] for t in tiles])
+    transform_seconds = time.perf_counter() - projection_started
+    projected = dict(zip(ordered_coords, transformed[:len(ordered_coords)]))
+    origins = dict(zip(tiles, transformed[len(ordered_coords):]))
+    z_deltas = [abs(projected[coord][2] - coord[2]) for coord in ordered_coords]
+
+    tile_buildings = defaultdict(list)
+    for ident, rings in raw_buildings.items():
+        tile_buildings[selected[ident]].append((ident, rings))
+
+    outdir = args.output_dir
+    outdir.mkdir(parents=True, exist_ok=True)
+    tile_metrics = []
+    conversion_started = time.perf_counter()
+    for tile, buildings in sorted(tile_buildings.items()):
+        z, x, y = tile
+        tile_dir = outdir / str(z) / str(x)
+        tile_dir.mkdir(parents=True, exist_ok=True)
+        obj_path = tile_dir / f"{y}.obj"
+        glb_path = tile_dir / f"{y}.glb"
+        origin = origins[tile]
+        _, tile_lat = tile_center(tile)
+        local_meter_scale = math.cos(math.radians(tile_lat))
+        vertex_index = {}
+        vertices = []
+        faces = []
+        face_count = 0
+        buildings_written = 0
+        for ident, rings in buildings:
+            building_faces = []
+            try:
+                for ring in rings:
+                    projected_ring = [projected[coord] for coord in ring]
+                    local_ring = [
+                        ((x - origin[0]) * local_meter_scale,
+                         up - origin[2],
+                         -(y - origin[1]) * local_meter_scale)
+                        for x, y, up in projected_ring
+                    ]
+                    triangles = triangulate_ring(local_ring)
+                    building_faces.extend(triangles)
+            except ValueError:
+                stats["geometry_failures"] += 1
+                continue
+            for triangle in building_faces:
+                face = []
+                for east, up, south in triangle:
+                    # EPSG:3857 deltas scaled to local ground metres; +X east, +Y up, +Z south.
+                    local = (east, up, south)
+                    key = tuple(round(v, 6) for v in local)
+                    if key not in vertex_index:
+                        vertex_index[key] = len(vertices) + 1
+                        vertices.append(key)
+                    face.append(vertex_index[key])
+                faces.append(face)
+                face_count += 1
+            buildings_written += 1
+        if not faces:
+            raise SystemExit(f"No valid building faces were written for tile {tile}")
+        with obj_path.open("w", encoding="ascii") as obj:
+            obj.write("# MuroranTiles M1 input mesh; coordinates are tile-local metres\n")
+            for vx, vy, vz in vertices:
+                obj.write(f"v {vx:.6f} {vy:.6f} {vz:.6f}\n")
+            for a, b, c in faces:
+                obj.write(f"f {a} {b} {c}\n")
+        subprocess.run([args.gltfpack, "-i", str(obj_path), "-o", str(glb_path), "-noq"], check=True)
+        tile_metrics.append({
+            "zxy": list(tile), "buildings": buildings_written, "faces_triangles": face_count,
+            "vertices": len(vertices), "origin_epsg3857_xyz_m": [round(v, 4) for v in origin],
+            "obj_bytes": obj_path.stat().st_size, "glb_bytes": glb_path.stat().st_size,
+            "glb_sha256": hashlib.sha256(glb_path.read_bytes()).hexdigest(),
+        })
+    conversion_seconds = time.perf_counter() - conversion_started
+    sizes = [row["glb_bytes"] for row in tile_metrics]
+    metrics = {
+        "experiment": "M1 LOD1 Solid to plain GLB per XYZ tile",
+        "dataset": "PLATEAU 3D都市モデル 北海道室蘭市（2022年度）CityGML v4 / 仕様4.1",
+        "input_file": str(args.input), "input_bytes": args.input.stat().st_size,
+        "input_sha256": digest, "srs_names": srs_names,
+        "target_crs": TARGET_CRS, "source_z_preservation_max_abs_delta_m": max(z_deltas),
+        "bbox_wsen": bbox, "zoom": args.zoom,
+        "selected_buildings": stats["selected_buildings"],
+        "buildings_with_lod1": stats["source_buildings_with_lod1"],
+        "missing_lod1": stats["missing_lod1"], "geometry_failures": stats["geometry_failures"],
+        "missing_m0_measuredHeight": missing_measured_height,
+        "excluded_missing_m0_measuredHeight": excluded_missing_measured_height,
+        "population_rule": "M0 measuredHeight present" if args.require_measured_height else "all M0-selected buildings",
+        "building_base_z_m_min_median_max": [
+            min(base_elevations), statistics.median(base_elevations), max(base_elevations)
+        ] if base_elevations else None,
+        "lod1_solid_height_m_min_median_max": [
+            min(solid_heights), statistics.median(solid_heights), max(solid_heights)
+        ] if solid_heights else None,
+        "unique_source_vertices": len(ordered_coords), "tiles": tile_metrics,
+        "terrain_anchor_samples": terrain_anchor_samples,
+        "tile_count": len(tile_metrics), "glb_bytes_total": sum(sizes),
+        "glb_tile_bytes_median_p95_max": [
+            statistics.median(sizes), sizes[max(0, math.ceil(0.95 * len(sizes)) - 1)], max(sizes)
+        ] if sizes else None,
+        "projection_seconds": round(transform_seconds, 3),
+        "glb_conversion_seconds": round(conversion_seconds, 3),
+        "pipeline_seconds_including_extract_and_projection": round(time.perf_counter() - started, 3),
+        "tools": {
+            "python": sys.version.split()[0], "shapely": __import__("shapely").__version__,
+            "gdal": subprocess.run(["gdaltransform", "--version"], capture_output=True,
+                                   text=True, check=False).stdout.strip(),
+            "gltfpack": subprocess.run([args.gltfpack, "-v"], capture_output=True,
+                                       text=True, check=False).stdout.strip(),
+        },
+        "gltf_axis": "+X east, +Y up, +Z south; right-handed; units metres",
+        "tile_origin": "projected centre of the owning Web Mercator XYZ tile in EPSG:3857; horizontal local deltas are scaled by cos(tile-centre latitude) to ground metres",
+        "mago3dtiler_reference": "https://github.com/Gaia3D/mago-3d-tiler",
+    }
+    (outdir / "metrics.json").write_text(json.dumps(metrics, indent=2), encoding="utf-8")
+    print(json.dumps(metrics, indent=2))
+
+
+if __name__ == "__main__":
+    main()

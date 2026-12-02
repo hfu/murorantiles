@@ -1,0 +1,7 @@
+/data/
+/build/
+*.pmtiles
+*.mbtiles
+!docs/*.pmtiles
+__pycache__/
+*.py[cod]

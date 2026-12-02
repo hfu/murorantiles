@@ -1,0 +1,42 @@
+{
+  "m0_variant_A": {
+    "tile_count": 4,
+    "archive_bytes": 21190,
+    "tile_payload_bytes_total": 17894
+  },
+  "D": {
+    "tile_count": 4,
+    "total_bytes": 14616,
+    "pmtiles_bytes": 15005,
+    "tiles": [
+      {
+        "zxy": [
+          16,
+          58430,
+          24250
+        ]
+      },
+      {
+        "zxy": [
+          16,
+          58430,
+          24251
+        ]
+      },
+      {
+        "zxy": [
+          16,
+          58431,
+          24250
+        ]
+      },
+      {
+        "zxy": [
+          16,
+          58431,
+          24251
+        ]
+      }
+    ]
+  }
+}

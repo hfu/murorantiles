@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MuroranTiles — MVT / Mapterhorn terrain preview</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.20.0/dist/maplibre-gl.css">
+  <style>
+    html, body, #map { width: 100%; height: 100%; margin: 0; }
+    #note { position: absolute; z-index: 1; top: 12px; left: 12px; max-width: 310px;
+      padding: 10px 12px; border-radius: 4px; background: #fff; color: #222;
+      font: 13px/1.45 system-ui, sans-serif; box-shadow: 0 1px 4px #0003; }
+  </style>
+</head>
+<body>
+  <div id="note">Variant A: 261棟のLOD0フットプリント + LOD1高低差。<br>背景: bvmap-koicha-nightsky / 地形: Mapterhorn Japan Terrain。</div>
+  <div id="map"></div>
+  <script src="https://unpkg.com/pmtiles@3.2.0/dist/pmtiles.js"></script>
+  <script type="module">
+    import * as maplibregl from 'https://unpkg.com/maplibre-gl@6.20.0/dist/maplibre-gl.mjs';
+
+    const assetBase = location.pathname.includes('/demo/') ? '../docs/' : './';
+    const archive = new URL(`${assetBase}muroran-mvt.pmtiles`, location.href).href;
+    const protocol = new pmtiles.Protocol();
+    maplibregl.addProtocol('pmtiles', protocol.tile);
+    const p = new pmtiles.PMTiles(archive);
+    protocol.add(p);
+
+    const map = new maplibregl.Map({
+      container: 'map',
+      center: [140.9715, 42.3125],
+      zoom: 16,
+      pitch: 58,
+      bearing: -18,
+      maxPitch: 75,
+      style: 'https://stars.optgeo.org/style/bvmap-koicha-nightsky'
+    });
+    map.addControl(new maplibregl.NavigationControl(), 'top-right');
+    map.once('load', () => {
+      map.addSource('mapterhorn-dem', {
+        type: 'raster-dem',
+        url: 'https://stars.optgeo.org/mapterhorn-japan-bridge',
+        tileSize: 512,
+        encoding: 'terrarium'
+      });
+      map.setTerrain({ source: 'mapterhorn-dem', exaggeration: 1 });
+      map.addSource('muroran', {
+        type: 'vector',
+        url: `pmtiles://${archive}`,
+        attribution: '出典: 国土交通省 PLATEAU（室蘭市、2022年度）'
+      });
+      const firstSymbolLayer = map.getStyle().layers.find(layer => layer.type === 'symbol')?.id;
+      map.addLayer({
+        id: 'buildings-3d',
+        type: 'fill-extrusion',
+        source: 'muroran',
+        'source-layer': 'buildings',
+        paint: {
+          'fill-extrusion-color': '#bd7957',
+          'fill-extrusion-height': ['coalesce', ['get', 'height'], 0],
+          'fill-extrusion-base': 0,
+          'fill-extrusion-opacity': 0.9
+        }
+      }, firstSymbolLayer);
+    });
+  </script>
+</body>
+</html>

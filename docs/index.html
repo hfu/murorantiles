@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="MuroranTiles: GLB building tiles in a standard PMTiles archive.">
+  <title>MuroranTiles — Muroran 3D building tiles</title>
+  <style>
+    :root { color-scheme: dark; font: 16px/1.6 system-ui, sans-serif; }
+    body { margin: 0; min-height: 100vh; color: #eef2ee; background:
+      radial-gradient(ellipse at 75% 5%, #87482f 0, transparent 38%), #111815; }
+    main { max-width: 760px; margin: 0 auto; padding: 12vh 24px 64px; }
+    .eyebrow { color: #ffb15e; letter-spacing: .14em; text-transform: uppercase; font-size: 12px; }
+    h1 { margin: 8px 0 4px; font-size: clamp(40px, 8vw, 72px); letter-spacing: -.05em; }
+    .tagline { color: #ffcb87; font-size: 19px; }
+    p { max-width: 58ch; color: #c4cdc6; }
+    nav { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; margin: 36px 0; }
+    a.card { display: block; padding: 18px; border: 1px solid #ffffff25; border-radius: 12px;
+      color: inherit; text-decoration: none; background: #ffffff0b; }
+    a.card:hover { border-color: #ffb15e; background: #ffffff12; }
+    a.card strong { display: block; color: #ffcb87; font-size: 18px; }
+    small { color: #abb7ae; }
+    footer { margin-top: 48px; color: #9ba89e; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="eyebrow">Muroran · Hokkaido · Prototype</div>
+    <h1>MuroranTiles</h1>
+    <div class="tagline">3D Tiles for the rest of us.</div>
+    <p>室蘭の建物を、いつものXYZタイルとPMTilesで届ける小さな実験です。いまは同じ261棟を使い、MapLibreのMVT押し出しと、GLBを格納したPMTilesを比べています。</p>
+    <nav>
+      <a class="card" href="./abcd.html"><strong>A / D 建物比較</strong><small>GLB・Draco・PMTiles・立体表示</small></a>
+      <a class="card" href="./mvt.html"><strong>MVT押し出し</strong><small>Variant A・MapLibre fill-extrusion</small></a>
+    </nav>
+    <p>PLATEAU Muroran CityGMLから選んだ小さな範囲の試作です。数値と設計判断はリポジトリのREADMEと実験記録にあります。</p>
+    <footer>Prototype only · Not a tile format standard · Source data attribution appears in the map.</footer>
+  </main>
+</body>
+</html>

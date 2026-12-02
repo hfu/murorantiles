@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MuroranTiles — ABCD size and view comparison</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.20.0/dist/maplibre-gl.css">
+  <style>
+    html, body, #map { width: 100%; height: 100%; margin: 0; }
+    #panel { position: absolute; z-index: 2; top: 12px; left: 12px; width: min(292px, calc(100vw - 24px));
+      padding: 11px; border: 1px solid #ffffff20; border-radius: 10px; background: #101712e8;
+      color: #edf3ed; font: 12px/1.45 system-ui, sans-serif; box-shadow: 0 4px 18px #0006;
+      backdrop-filter: blur(10px); }
+    #panel.minimized { width: auto; padding: 6px 9px; }
+    .panel-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .panel-brand { display: grid; gap: 1px; }
+    .panel-brand strong { font-size: 14px; letter-spacing: .02em; }
+    .panel-brand span { color: #aebbb0; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
+    #panel-toggle { margin: 0 !important; min-width: 28px; padding: 2px 7px !important;
+      border: 1px solid #ffffff24; border-radius: 6px; background: #ffffff12; color: inherit; cursor: pointer; }
+    #panel.minimized #panel-content { display: none; }
+    .variant-field { display: grid; gap: 4px; margin-top: 10px; color: #aebbb0; font-size: 11px; }
+    #panel select { width: 100%; padding: 7px 8px; border: 1px solid #ffffff2b; border-radius: 6px;
+      background: #19221c; color: #edf3ed; font: inherit; }
+    #metrics { margin-top: 9px; color: #edf3ed; white-space: pre-wrap; font-variant-numeric: tabular-nums; }
+    #panel details { margin-top: 8px; border-top: 1px solid #ffffff20; padding-top: 7px; color: #c6d0c8; }
+    #panel summary { cursor: pointer; font-size: 11px; }
+    .diagnostic-controls { display: grid; gap: 6px; padding-top: 7px; }
+    .diagnostic-controls button { width: fit-content; padding: 5px 8px; border: 1px solid #ffffff24;
+      border-radius: 5px; background: #ffffff12; color: inherit; cursor: pointer; }
+    .diagnostic-controls label { font-size: 11px; }
+    #capture-status { color: #aebbb0; font-size: 10px; }
+    #map .maplibregl-ctrl-attrib { max-width: min(600px, 75vw); }
+  </style>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/",
+      "maplibre-gl": "https://unpkg.com/maplibre-gl@6.20.0/dist/maplibre-gl.mjs",
+      "pmtiles": "https://unpkg.com/pmtiles@3.2.0/dist/pmtiles.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="panel">
+    <div class="panel-header">
+      <div class="panel-brand"><strong>MuroranTiles</strong><span>Building tiles · 261棟</span></div>
+      <button id="panel-toggle" type="button" aria-expanded="true" aria-controls="panel-content" aria-label="比較パネルを最小化">−</button>
+    </div>
+    <div id="panel-content">
+    <label class="variant-field">表現
+      <select id="variant">
+        <option value="D">D · Draco GLB</option>
+        <option value="A">A · MVT extrusion</option>
+      </select>
+    </label>
+    <div id="metrics">読み込み中…</div>
+    <details>
+      <summary>表示診断</summary>
+      <div class="diagnostic-controls">
+        <label><input id="terrain-toggle" type="checkbox" checked> 地形を表示</label>
+        <label><input id="mvt-layer-toggle" type="checkbox" checked> MVTレイヤーを保持</label>
+        <label><input id="outline-layer-toggle" type="checkbox"> 建物フットプリント線</label>
+        <button id="capture-button" type="button">5秒間のズーム描画を計測</button>
+        <div id="capture-status">計測待ち</div>
+      </div>
+    </details>
+    </div>
+  </div>
+  <div id="map"></div>
+  <script>
+    const showError = event => {
+      const message = event.reason?.stack || event.reason?.message || event.message || String(event.reason || event);
+      const source = event.filename ? `\n${event.filename}:${event.lineno}:${event.colno}` : '';
+      document.getElementById('metrics').textContent = `初期化エラー: ${message}${source}`;
+    };
+    window.addEventListener('error', showError);
+    window.addEventListener('unhandledrejection', showError);
+  </script>
+  <script src="https://unpkg.com/pmtiles@3.2.0/dist/pmtiles.js"></script>
+  <script type="module">
+    import * as maplibregl from 'maplibre-gl';
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+
+    const assetBase = location.pathname.includes('/demo/') ? '../docs/' : './';
+    const archives = {
+      matched: new URL(`${assetBase}muroran-mvt.pmtiles`, location.href).href,
+      glb: new URL(`${assetBase}murorantiles.pmtiles`, location.href).href,
+    };
+    const params = new URLSearchParams(location.search);
+    const protocol = new pmtiles.Protocol();
+    maplibregl.addProtocol('pmtiles', protocol.tile);
+    protocol.add(new pmtiles.PMTiles(archives.matched));
+    const glbArchive = new pmtiles.PMTiles(archives.glb);
+    const pitch = Number(params.get('pitch') ?? 58);
+    const zoom = Number(params.get('zoom') ?? 16);
+    const map = new maplibregl.Map({
+      container: 'map', center: [140.9715, 42.3125], zoom,
+      pitch, bearing: -18, maxPitch: 75,
+      style: 'https://stars.optgeo.org/style/bvmap-koicha-nightsky',
+      canvasContextAttributes: { antialias: true }
+    });
+    map.addControl(new maplibregl.NavigationControl(), 'top-right');
+
+    const metricsElement = document.getElementById('metrics');
+    const panel = document.getElementById('panel');
+    const panelToggle = document.getElementById('panel-toggle');
+    panelToggle.addEventListener('click', () => {
+      const minimized = panel.classList.toggle('minimized');
+      panelToggle.setAttribute('aria-expanded', String(!minimized));
+      panelToggle.setAttribute('aria-label', minimized ? '計測パネルを展開' : '計測パネルを最小化');
+      panelToggle.textContent = minimized ? '+' : '−';
+    });
+    const variantControl = document.getElementById('variant');
+    const terrainToggle = document.getElementById('terrain-toggle');
+    const mvtLayerToggle = document.getElementById('mvt-layer-toggle');
+    const outlineLayerToggle = document.getElementById('outline-layer-toggle');
+    const captureButton = document.getElementById('capture-button');
+    const captureStatus = document.getElementById('capture-status');
+    const groups = [];
+    let threeLayer;
+    let tileManifestMatched;
+    let firstSymbol;
+    let mvtLayerDefinitions;
+
+    function syncMvtLayers() {
+      if (!mvtLayerDefinitions) return;
+      for (const layer of mvtLayerDefinitions) {
+        if (map.getLayer(layer.id)) map.removeLayer(layer.id);
+      }
+      if (!mvtLayerToggle.checked) return;
+      for (const layer of mvtLayerDefinitions) {
+        const visible = variantControl.value === 'A';
+        map.addLayer({ ...layer, layout: { visibility: visible ? 'visible' : 'none' } }, firstSymbol);
+      }
+    }
+
+    async function captureMapFrames() {
+      captureButton.disabled = true;
+      captureStatus.textContent = '採取中 — DEM Stars XYZ / 5秒間ズーム操作してください';
+      const canvas = map.getCanvas();
+      const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+      if (!gl) {
+        captureStatus.textContent = 'WebGL contextを取得できません';
+        captureButton.disabled = false;
+        return;
+      }
+      const size = 64;
+      const x = Math.max(0, Math.floor((gl.drawingBufferWidth - size) / 2));
+      const y = Math.max(0, Math.floor((gl.drawingBufferHeight - size) / 2));
+      const pixels = new Uint8Array(size * size * 4);
+      const frames = [];
+      const started = performance.now();
+      const onRender = () => {
+        try {
+          gl.readPixels(x, y, size, size, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+          let white = 0;
+          let empty = 0;
+          let orange = 0;
+          for (let i = 0; i < pixels.length; i += 4) {
+            if (pixels[i] > 245 && pixels[i + 1] > 245 && pixels[i + 2] > 245) white++;
+            if (pixels[i] < 8 && pixels[i + 1] < 8 && pixels[i + 2] < 8 && pixels[i + 3] < 8) empty++;
+            if (pixels[i] > 145 && pixels[i] > pixels[i + 1] * 1.35 && pixels[i + 1] > pixels[i + 2] * 1.15) orange++;
+          }
+          const ids = ['buildings-matched-3d'].filter(id =>
+            map.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== 'none');
+          const features = ids.length ? map.queryRenderedFeatures({ layers: ids }).length : 0;
+          frames.push({ t: performance.now() - started, zoom: map.getZoom(), white: white / (size * size),
+            empty: empty / (size * size), orange: orange / (size * size), features, moving: map.isMoving() });
+        } catch (error) {
+          frames.push({ t: performance.now() - started, zoom: map.getZoom(), error: error.message });
+        }
+      };
+      map.on('render', onRender);
+      await new Promise(resolve => setTimeout(resolve, 5000));
+      map.off('render', onRender);
+      const highZoom = frames.filter(frame => frame.zoom >= 16);
+      const whiteFrames = highZoom.filter(frame => frame.white > 0.8).length;
+      const emptyFrames = highZoom.filter(frame => frame.empty > 0.8).length;
+      const orangeFrames = highZoom.filter(frame => frame.orange > 0.001).length;
+      const featureFrames = highZoom.filter(frame => frame.features > 0).length;
+      const errors = frames.filter(frame => frame.error).length;
+      captureStatus.textContent = `DEM Stars XYZ / 採取 ${frames.length} render / z ${Math.min(...frames.map(frame => frame.zoom)).toFixed(2)}–${Math.max(...frames.map(frame => frame.zoom)).toFixed(2)} / z≥16: 白 ${whiteFrames}・透明/黒 ${emptyFrames}・建物色 ${orangeFrames}/${highZoom.length}・MVT地物 ${featureFrames}/${highZoom.length} / 読取失敗 ${errors}`;
+      captureButton.disabled = false;
+    }
+
+    function multiply4(a, b) {
+      const out = new Float64Array(16);
+      for (let column = 0; column < 4; column++) {
+        for (let row = 0; row < 4; row++) {
+          for (let k = 0; k < 4; k++) out[column * 4 + row] += a[k * 4 + row] * b[column * 4 + k];
+        }
+      }
+      return out;
+    }
+
+    class GLBComparisonLayer {
+      id = 'glb-comparison';
+      type = 'custom';
+      renderingMode = '3d';
+      scene = new THREE.Scene();
+      camera = new THREE.Camera();
+      renderer;
+      constructor() {
+        const ambient = new THREE.HemisphereLight(0xeaf4ff, 0x46200d, 2.2);
+        const key = new THREE.DirectionalLight(0xffdf9b, 6.0);
+        key.position.set(-2, -3, 5);
+        const fill = new THREE.DirectionalLight(0xb9d7ff, 2.2);
+        fill.position.set(4, 2, -3);
+        const rim = new THREE.DirectionalLight(0xff8a36, 1.7);
+        rim.position.set(-4, 2, -1);
+        this.scene.add(ambient, key, fill, rim);
+      }
+      onAdd(map, gl) {
+        this.map = map;
+        this.renderer = new THREE.WebGLRenderer({ canvas: map.getCanvas(), context: gl, antialias: true });
+        this.renderer.autoClear = false;
+      }
+
+      render(gl, input) {
+        const mapMatrix = input?.defaultProjectionData?.mainMatrix;
+        if (!mapMatrix) {
+          if (!this.reportedMissingMatrix) {
+            metricsElement.textContent = `描画行列なし: render引数=${Object.keys(input || {}).join(',') || typeof input}`;
+            this.reportedMissingMatrix = true;
+          }
+          return;
+        }
+        const center = this.map.getCenter();
+        const anchor = maplibregl.MercatorCoordinate.fromLngLat(center, 0);
+        const anchorScale = anchor.meterInMercatorCoordinateUnits();
+        // Keep the camera frame in MapLibre XYZ: east, south, up.
+        const anchorFrame = [
+          anchorScale, 0, 0, 0,
+          0, anchorScale, 0, 0,
+          0, 0, anchorScale, 0,
+          anchor.x, anchor.y, anchor.z, 1
+        ];
+        const anchoredMatrix = multiply4(mapMatrix, anchorFrame);
+        this.camera.projectionMatrix.fromArray(anchoredMatrix);
+        this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
+        for (const group of groups) {
+          const scale = group.tileScale / anchorScale;
+          // GLB vertices are east, up, south. Swap only the model axes; tile-origin
+          // translation stays in MapLibre XYZ (x=east, y=south, z=up).
+          group.matrix.set(
+            scale, 0, 0, (group.tileOrigin.x - anchor.x) / anchorScale,
+            0, 0, scale, (group.tileOrigin.y - anchor.y) / anchorScale,
+            0, scale, 0, (group.tileOrigin.z - anchor.z) / anchorScale,
+            0, 0, 0, 1
+          );
+          group.matrixWorldNeedsUpdate = true;
+        }
+        this.renderer.resetState();
+        this.renderer.render(this.scene, this.camera);
+      }
+
+      onRemove() {
+        this.renderer?.dispose();
+      }
+    }
+
+    function tileCenter(z, x, y) {
+      const n = 2 ** z;
+      const lon = (x + 0.5) / n * 360 - 180;
+      const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) / n))) * 180 / Math.PI;
+      return [lon, lat];
+    }
+
+    function disposeGroups() {
+      for (const group of groups.splice(0)) {
+        threeLayer.scene.remove(group);
+        group.traverse(node => {
+          if (node.geometry) node.geometry.dispose();
+          if (node.material) {
+            for (const value of Object.values(node.material)) if (value?.isTexture) value.dispose();
+            node.material.dispose();
+          }
+        });
+      }
+    }
+
+    async function loadVariant(variant) {
+      if (variant === 'A') {
+        if (map.getLayer(threeLayer.id)) map.removeLayer(threeLayer.id);
+        disposeGroups();
+        map.setLayoutProperty('buildings-matched-outline-debug', 'visibility', outlineLayerToggle.checked ? 'visible' : 'none');
+        syncMvtLayers();
+        const a = tileManifestMatched.m0_variant_A;
+        metricsElement.textContent = `A · MVT extrusion\n261棟 · z16 / ${a.tile_count}タイル\nPMTiles ${a.archive_bytes.toLocaleString()} B · tile payload ${a.tile_payload_bytes_total.toLocaleString()} B\nLOD0 footprint + LOD1高低差 · 高さ欠損 0棟`;
+        return;
+      }
+
+      syncMvtLayers();
+      map.setLayoutProperty('buildings-matched-outline-debug', 'visibility', outlineLayerToggle.checked ? 'visible' : 'none');
+      disposeGroups();
+      if (!map.getLayer(threeLayer.id)) map.addLayer(threeLayer, firstSymbol);
+      const rows = tileManifestMatched.D.tiles;
+      const loader = new GLTFLoader();
+      const draco = new DRACOLoader();
+      draco.setDecoderPath('https://www.gstatic.com/draco/v1/decoders/');
+      loader.setDRACOLoader(draco);
+      let transferred = 0;
+      let decodeMs = 0;
+      for (const row of rows) {
+        const [z, x, y] = row.zxy;
+        const tile = await glbArchive.getZxy(z, x, y);
+        if (!tile?.data) throw new Error(`PMTiles tile not found: ${z}/${x}/${y}`);
+        const bytes = tile.data;
+        transferred += bytes.byteLength;
+        const started = performance.now();
+        const gltf = await loader.parseAsync(bytes, location.href);
+        decodeMs += performance.now() - started;
+        gltf.scene.traverse(node => {
+          if (node.isMesh) node.material = new THREE.MeshStandardMaterial({
+            color: '#ffca55', metalness: 0.16, roughness: 0.28, side: THREE.DoubleSide
+          });
+        });
+        const group = new THREE.Group();
+        const mercator = maplibregl.MercatorCoordinate.fromLngLat(tileCenter(z, x, y), 0);
+        group.matrixAutoUpdate = false;
+        group.tileOrigin = mercator;
+        group.tileScale = mercator.meterInMercatorCoordinateUnits();
+        group.matrixWorldNeedsUpdate = true;
+        group.tileKey = row.zxy.join('/');
+        group.add(gltf.scene);
+        threeLayer.scene.add(group);
+        groups.push(group);
+      }
+      map.triggerRepaint();
+      metricsElement.textContent = `D · Draco GLB (LOD1)\n261棟 · z16 / ${rows.length}タイル\nPMTiles ${tileManifestMatched.D.pmtiles_bytes.toLocaleString()} B · GLB ${transferred.toLocaleString()} B\nparse + decode ${(decodeMs / 1000).toFixed(3)} s · 高さ補正なし`;
+    }
+
+    map.once('load', async () => {
+      map.addSource('mapterhorn-dem', {
+        type: 'raster-dem', url: 'https://stars.optgeo.org/mapterhorn-japan-bridge',
+        tileSize: 512, encoding: 'terrarium'
+      });
+      map.setTerrain({ source: 'mapterhorn-dem', exaggeration: 1 });
+      map.addSource('muroran-matched', {
+        type: 'vector', url: `pmtiles://${archives.matched}`,
+        attribution: '出典: 国土交通省 PLATEAU（室蘭市、2022年度）'
+      });
+      firstSymbol = map.getStyle().layers.find(layer => layer.type === 'symbol')?.id;
+      mvtLayerDefinitions = [{
+        id: 'buildings-matched-3d', type: 'fill-extrusion', source: 'muroran-matched', 'source-layer': 'buildings',
+        paint: {
+          'fill-extrusion-color': '#bd7957',
+          'fill-extrusion-height': ['get', 'height'],
+          'fill-extrusion-base': 0, 'fill-extrusion-opacity': 0.9
+        }
+      }];
+      syncMvtLayers();
+      map.addLayer({
+        id: 'buildings-matched-outline-debug', type: 'line', source: 'muroran-matched', 'source-layer': 'buildings',
+        layout: { visibility: 'none' },
+        paint: { 'line-color': '#f3e9c8', 'line-width': 1.25, 'line-opacity': 0.9 }
+      }, firstSymbol);
+      tileManifestMatched = await fetch(`${assetBase}abcd-data.json`).then(response => {
+        if (!response.ok) throw new Error(`データ一覧 ${response.status}`);
+        return response.json();
+      });
+      captureButton.addEventListener('click', () => captureMapFrames().catch(error => {
+        captureStatus.textContent = `録画失敗: ${error.message}`;
+        captureButton.disabled = false;
+      }));
+      terrainToggle.addEventListener('change', () => {
+        map.setTerrain(terrainToggle.checked ? { source: 'mapterhorn-dem', exaggeration: 1 } : null);
+      });
+      mvtLayerToggle.addEventListener('change', () => {
+        syncMvtLayers();
+      });
+      outlineLayerToggle.addEventListener('change', () => {
+        map.setLayoutProperty('buildings-matched-outline-debug', 'visibility', outlineLayerToggle.checked ? 'visible' : 'none');
+      });
+      threeLayer = new GLBComparisonLayer();
+      variantControl.addEventListener('change', () => loadVariant(variantControl.value).catch(error => {
+        metricsElement.textContent = `エラー: ${error.message}`;
+      }));
+      loadVariant(variantControl.value).catch(error => {
+        metricsElement.textContent = `読み込みエラー: ${error.message}`;
+      });
+    });
+  </script>
+</body>
+</html>
