@@ -35,10 +35,11 @@ def main() -> None:
     parser.add_argument("--bbox", nargs=4, type=float, default=build_m0.DEFAULT_BBOX)
     parser.add_argument("--zoom", type=int, default=build_m0.DEFAULT_ZOOM)
     args = parser.parse_args()
-    if not args.input.exists():
+    if not args.input.exists() and args.input == ROOT / build_m0.SOURCE_RELATIVE:
         build_m0.download_source(args.input)
-    digest = hashlib.sha256(args.input.read_bytes()).hexdigest()
-    if digest != build_m0.SOURCE_SHA256:
+    inputs = build_m0.source_files(args.input)
+    digest = build_m0.input_digest(inputs)
+    if len(inputs) == 1 and inputs[0].name == build_m0.SOURCE_RELATIVE.name and digest != build_m0.SOURCE_SHA256:
         raise SystemExit(f"Input SHA-256 mismatch: {digest}")
     for executable in ("tippecanoe", "pmtiles"):
         if shutil.which(executable) is None:
@@ -46,32 +47,32 @@ def main() -> None:
 
     started = time.perf_counter()
     bbox = tuple(args.bbox)
-    m0, _, _, srs_names, _ = build_m0.read_geojson(args.input, bbox)
+    m0, _, _, srs_names, _ = build_m0.read_sources(inputs, bbox)
     if srs_names != [build_m0.EXPECTED_SRS]:
         raise SystemExit(f"Unexpected source srsName: {srs_names}")
-    selected = {
-        feature["properties"]["buildingID"]: feature
-        for feature in m0["features"]
-        if feature["properties"].get("height") is not None
-    }
+    selected = {feature["properties"]["buildingID"]: feature for feature in m0["features"]}
+    missing_measured_height = sum(
+        feature["properties"].get("height") is None for feature in selected.values()
+    )
     lod1_ranges: dict[str, tuple[float, float]] = {}
-    gml = ET.iterparse(args.input, events=("end",))
-    for _, building in gml:
-        if building.tag != f"{{{build_m0.BLDG}}}Building":
-            continue
-        ident = build_m0.building_id(building)
-        if ident in selected:
-            try:
-                rings = build_m1.read_solid(building)
-                z = [point[2] for ring in rings for point in ring]
-                lod1_ranges[ident] = (min(z), max(z))
-            except (ValueError, TypeError, OverflowError):
-                pass
-        building.clear()
+    for source in inputs:
+        for _, building in ET.iterparse(source, events=("end",)):
+            if building.tag != f"{{{build_m0.BLDG}}}Building":
+                continue
+            ident = build_m0.building_id(building)
+            if ident in selected:
+                try:
+                    rings = build_m1.read_solid(building)
+                    z = [point[2] for face in rings for point in build_m1.face_points(face)]
+                    lod1_ranges[ident] = (min(z), max(z))
+                except (ValueError, TypeError, OverflowError):
+                    pass
+            building.clear()
 
-    failures = len(selected) - len(lod1_ranges)
-    if failures:
-        raise SystemExit(f"Matched buildings missing usable LOD1 solids: {failures}")
+    excluded_missing_lod1 = len(selected) - len(lod1_ranges)
+    selected = {ident: feature for ident, feature in selected.items() if ident in lod1_ranges}
+    if not selected:
+        raise SystemExit("No buildings have both measuredHeight and usable LOD1 solids")
 
     features = []
     bases, heights = [], []
@@ -118,11 +119,13 @@ def main() -> None:
     p95 = sizes[max(0, math.ceil(.95 * len(sizes)) - 1)]
     metrics = {
         "experiment": "M2 matched MVT control; LOD0 footprints with LOD1 base and extent",
-        "input_file": str(args.input), "input_bytes": args.input.stat().st_size,
+        "input_path": str(args.input), "input_files": len(inputs),
+        "input_bytes": sum(source.stat().st_size for source in inputs),
         "input_sha256": digest, "srs_names": srs_names, "bbox_wsen": bbox,
         "zoom": args.zoom, "selected_buildings": len(features),
-        "population_rule": "M0 footprint representative point in bounds AND non-null measuredHeight",
-        "missing_lod1": failures, "geometry_failures": 0, "missing_height": 0,
+        "population_rule": "M0 footprint representative point in bounds AND usable lod1Solid; height is the LOD1 solid extent",
+        "excluded_missing_lod1": excluded_missing_lod1, "geometry_failures": excluded_missing_lod1,
+        "source_missing_measuredHeight": missing_measured_height, "missing_height": 0,
         "building_base_z_jgd2011_m_min_median_max": [min(bases), statistics.median(bases), max(bases)],
         "lod1_solid_height_m_min_median_max": [min(heights), statistics.median(heights), max(heights)],
         "base_z_reference": "raw minimum gml:posList Z in source EPSG:6697; no JGD2024 conversion applied",

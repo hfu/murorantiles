@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package the matched D/Draco GLB tiles as a PMTiles v3 archive."""
+"""Package D/Draco GLB tiles from one or more zoom levels as PMTiles v3."""
 
 from __future__ import annotations
 
@@ -16,31 +16,43 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_INPUT = ROOT / "build/m2/matched/D"
-DEFAULT_OUTPUT = ROOT / "docs/murorantiles.pmtiles"
-DEFAULT_METRICS = ROOT / "build/m2/matched/metrics.json"
-DEFAULT_MVT_ARCHIVE = ROOT / "build/m2/matched-a/muroran-m0.pmtiles"
+DEFAULT_INPUT = ROOT / "build/muroran-d/d/D"
+DEFAULT_OUTPUT = ROOT / "docs/muroran-citywide.pmtiles"
+DEFAULT_METRICS = ROOT / "build/muroran-d/d/metrics.json"
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--input-dir", type=Path, default=DEFAULT_INPUT)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--mbtiles", type=Path,
+                        help="optional ignored MBTiles intermediate path")
     parser.add_argument("--metrics", type=Path, default=DEFAULT_METRICS)
-    parser.add_argument("--mvt-archive", type=Path, default=DEFAULT_MVT_ARCHIVE)
+    parser.add_argument("--m1-metrics", type=Path,
+                        help="explicit M1 manifest (needed when packaging a non-default build)")
+    parser.add_argument("--data-manifest", type=Path,
+                        help="optional path for the JSON tile index written beside the archive")
+    parser.add_argument("--zooms", type=int, nargs="+",
+                        help="zoom levels to package; other generated levels remain available as controls")
+    parser.add_argument("--mvt-archive", type=Path,
+                        help="optional MVT control archive to copy beside the GLB archive")
     parser.add_argument("--pmtiles", default="pmtiles")
     args = parser.parse_args()
     input_dir = args.input_dir.resolve()
     output = args.output.resolve()
+    mbtiles = (args.mbtiles.resolve() if args.mbtiles else
+               ROOT / "build/pmtiles" / f"{output.stem}.mbtiles")
     metrics_path = args.metrics.resolve()
-    mvt_archive = args.mvt_archive.resolve()
+    mvt_archive = args.mvt_archive.resolve() if args.mvt_archive else None
     if shutil.which(args.pmtiles) is None and not Path(args.pmtiles).is_file():
         raise SystemExit(f"Missing PMTiles CLI: {args.pmtiles}")
     pmtiles_version = subprocess.run(
         [args.pmtiles, "version"], check=True, capture_output=True, text=True).stdout.strip()
 
     rows = []
-    for path in sorted(input_dir.glob("16/*/*.glb")):
+    for path in sorted(input_dir.rglob("*.glb")):
+        if len(path.relative_to(input_dir).parts) != 3:
+            continue
         z, x = (int(value) for value in path.relative_to(input_dir).parts[-3:-1])
         y = int(path.stem)
         data = path.read_bytes()
@@ -48,12 +60,16 @@ def main() -> None:
             raise SystemExit(f"Not a GLB 2.0 binary: {path}")
         rows.append({"zxy": [z, x, y], "path": path, "bytes": data,
                      "sha256": hashlib.sha256(data).hexdigest()})
+    if args.zooms:
+        selected_zooms = set(args.zooms)
+        rows = [row for row in rows if row["zxy"][0] in selected_zooms]
     if not rows:
-        raise SystemExit(f"No D GLB tiles under {input_dir}/16")
-    if not mvt_archive.is_file():
+        raise SystemExit(f"No D GLB tiles under {input_dir}/z/x/y")
+    if mvt_archive and not mvt_archive.is_file():
         raise SystemExit(f"Missing matched MVT archive: {mvt_archive}")
 
-    m1_metrics = input_dir.parent.parent / "matched-m1" / "metrics.json"
+    m1_metrics = (args.m1_metrics.resolve() if args.m1_metrics else
+                  input_dir.parent.parent / "matched-m1" / "metrics.json")
     if not m1_metrics.exists():
         # The default matched build has a sibling matched-m1 directory. Allow
         # explicit inputs to use the manifest when that sibling is unavailable.
@@ -64,15 +80,13 @@ def main() -> None:
     source_metrics = json.loads(m1_metrics.read_text(encoding="utf-8"))
     west, south, east, north = source_metrics["bbox_wsen"]
     zoom = source_metrics["zoom"]
-    if any(row["zxy"][0] != zoom for row in rows):
-        raise SystemExit(f"Input tiles are not all z{zoom}")
+    zoom_levels = sorted({row["zxy"][0] for row in rows})
 
     output.parent.mkdir(parents=True, exist_ok=True)
-    static_dir = output.parent
-    mvt_output = static_dir / "muroran-mvt.pmtiles"
-    if mvt_archive != mvt_output:
+    mbtiles.parent.mkdir(parents=True, exist_ok=True)
+    mvt_output = output.parent / "muroran-mvt.pmtiles"
+    if mvt_archive and mvt_archive != mvt_output:
         shutil.copyfile(mvt_archive, mvt_output)
-    mbtiles = output.with_suffix(".mbtiles")
     if mbtiles.exists():
         mbtiles.unlink()
     with sqlite3.connect(mbtiles) as db:
@@ -84,15 +98,18 @@ def main() -> None:
             CREATE UNIQUE INDEX tile_index ON tiles (zoom_level, tile_column, tile_row);
         """)
         metadata = {
-            "name": "MuroranTiles D/Draco GLB prototype",
+            "name": "MuroranTiles D/Draco GLB citywide",
             "format": "glb",
             "bounds": f"{west},{south},{east},{north}",
-            "center": f"{(west + east) / 2},{(south + north) / 2},{zoom}",
+            "center": f"{(west + east) / 2},{(south + north) / 2},{max(zoom_levels)}",
+            "minzoom": min(zoom_levels),
+            "maxzoom": max(zoom_levels),
             "description": "MuroranTiles application-level GLB payload convention over PMTiles v3.",
             "murorantiles:format": "glb",
             "murorantiles:version": "1",
             "murorantiles:tile_compression": "none",
-            "murorantiles:tile_layout": "one complete building per owner XYZ tile; tile address is external",
+            "murorantiles:tile_layout": "one complete building per owner XYZ tile at each generated zoom; tile address is external",
+            "murorantiles:zoom_levels": ",".join(str(z) for z in sorted({row["zxy"][0] for row in rows})),
         }
         db.executemany("INSERT INTO metadata(name,value) VALUES(?,?)", metadata.items())
         for row in rows:
@@ -148,9 +165,10 @@ def main() -> None:
         "pmtiles_tile_compression": header["tile_compression"],
         "pmtiles_version": 3,
         "pmtiles_addressed_tiles": len(rows),
+        "packaged_zoom_levels": zoom_levels,
         "pmtiles_tile_payload_bytes_median_p95_max": [
             statistics.median(tile_sizes),
-            tile_sizes[max(0, math.ceil(0.95 * len(tile_sizes)) - 1)],
+            sorted(tile_sizes)[max(0, math.ceil(0.95 * len(tile_sizes)) - 1)],
             max(tile_sizes),
         ],
         "pmtiles_payloads_verified_byte_for_byte": True,
@@ -159,21 +177,41 @@ def main() -> None:
     manifest["status"] = "D GLB payloads packaged and verified in PMTiles v3"
     metrics_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     static_manifest = {
-        "m0_variant_A": {
-            "tile_count": manifest["m0_variant_A"]["tile_count"],
-            "archive_bytes": mvt_output.stat().st_size,
-            "tile_payload_bytes_total": manifest["m0_variant_A"]["tile_payload_bytes_total"],
-        },
         "D": {
             "tile_count": len(rows),
             "total_bytes": sum(len(row["bytes"]) for row in rows),
             "pmtiles_bytes": output.stat().st_size,
+            "zoom_levels": [
+                {
+                    "zoom": z,
+                    "tile_count": sum(1 for row in rows if row["zxy"][0] == z),
+                    "tile_payload_bytes": sum(len(row["bytes"]) for row in rows if row["zxy"][0] == z),
+                }
+                for z in zoom_levels
+            ],
             "tiles": [{"zxy": row["zxy"]} for row in rows],
         },
     }
-    (static_dir / "abcd-data.json").write_text(
+    if mvt_archive:
+        static_manifest["m0_variant_A"] = {
+            "tile_count": manifest["m0_variant_A"]["tile_count"],
+            "archive_bytes": mvt_output.stat().st_size,
+            "tile_payload_bytes_total": manifest["m0_variant_A"]["tile_payload_bytes_total"],
+        }
+    data_manifest = args.data_manifest.resolve() if args.data_manifest else output.with_name(
+        f"{output.stem}-data.json"
+    )
+    data_manifest.parent.mkdir(parents=True, exist_ok=True)
+    data_manifest.write_text(
         json.dumps(static_manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(json.dumps(manifest["D"], indent=2, ensure_ascii=False))
+    print(json.dumps({
+        key: manifest["D"][key]
+        for key in (
+            "pmtiles_path", "pmtiles_bytes", "pmtiles_sha256", "pmtiles_conversion_seconds",
+            "pmtiles_tile_type", "pmtiles_tile_compression", "pmtiles_addressed_tiles",
+            "pmtiles_tile_payload_bytes_median_p95_max", "pmtiles_payloads_verified_byte_for_byte",
+        )
+    }, indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":

@@ -390,11 +390,11 @@ For E007, open `http://127.0.0.1:8000/demo/abcd.html?pitch=70&zoom=16` for the s
 ### Earlier datum research (superseded)
 
 - The earlier GSI/EPSG investigation and proposed JGD2011-to-JGD2024 correction were superseded by the project owner's clarification recorded under E004. No height transformation is planned. A terrain residual can still be measured as a display diagnostic, without applying a datum correction.
-
++
 ## E010 — First D GLB PMTiles archive
 
 **Date:** 2026-12-02
-**Status:** Four matched D/Draco GLBs are packaged as a PMTiles v3 archive. The PMTiles CLI verified the archive structure, its tile extraction output matches every input GLB byte-for-byte, and the browser loaded all four tiles from the archive and rendered D. Hosted delivery remains to check.
+**Status:** Four matched D/Draco GLBs are packaged as a PMTiles v3 archive. The PMTiles CLI verified the archive structure, its tile extraction output matches every input GLB byte-for-byte, and the browser loaded all four tiles from the archive and rendered D. The published GitHub Pages demo and archive delivery have since been checked; see E011 for the whole-city local build.
 
 - Added `scripts/package_m2_pmtiles.py`. It reads the four z16 D tiles, creates a temporary ignored MBTiles database with the GLB bytes unchanged, and invokes the established `pmtiles convert` CLI. MBTiles uses TMS row numbering at the conversion boundary; the PMTiles directory exposes the original XYZ addresses.
 - The CLI maps custom `format=glb` to PMTiles `tile_type=Unknown` (0), but its default header left `tile_compression=Unknown` (0). The script therefore uses `pmtiles edit` to explicitly set tile compression to `None` (1), consistent with direct Draco-compressed GLB bytes. The PMTiles CLI then verifies the edited archive.
@@ -415,3 +415,141 @@ python3 scripts/serve_demo.py
 ```
 
 Open `http://127.0.0.1:8000/docs/abcd.html` and switch between D and A. D reads its tiles from `docs/murorantiles.pmtiles`; the default package inputs are `build/m2/matched/D/16/{x}/{y}.glb`.
+
+## E011 — Whole-city Muroran A/D comparison at z16
+
+**Date:** 2026-12-03
+**Status:** Successful full-city z16 build and local browser review. D is smaller than A for this dataset and zoom, while retaining full LOD1 solids. This is evidence for the current Muroran direction, not a general result across zoom levels or cities.
+
+### Source and fixed scope
+
+- Dataset: 3D都市モデル（Project PLATEAU）室蘭市（2022年度）, CityGML v4, 3D都市モデル標準製品仕様書第4.1版. Official archive: https://assets.cms.plateau.reearth.io/assets/ab/da35f0-8c55-43d1-ad9e-1689bbc084a8/01205_muroran-shi_city_2022_citygml_4_op.zip
+- Catalog/HTTP archive size: 238,403,688 B. HTTP ETag observed: 75435cd753235c13bda4f48e194df54e (not a cryptographic checksum). Full archive SHA-256 was not measured.
+- The ZIP central directory has 312 entries, including 100 building GML files. The fetch script used HTTP Range requests to obtain only udx/bldg/*_bldg_6697_op.gml; it transferred 22,778,095 B, extracted 508,426,846 B, and validated each selected member's ZIP CRC and uncompressed size. No full archive download was needed.
+- Building GML aggregate SHA-256: 260aaf0bfa2edd66b8933d0491aa070083127834652c099bdef5c80336f22b2d. All inspected srsName values were EPSG:6697. No vertical datum correction was applied.
+- Selection bounds (west, south, east, north): 140.8, 42.2, 141.2, 42.5; z16. The rectangle covers Muroran's complete building distribution with margin. A assigns each complete LOD0 footprint to tiles by its representative point; D uses the same selected building population and one owner tile per building.
+- The area includes industrial waterfront, central dense blocks, detached and mid-rise neighborhoods, and sparser hillsides. Measured source footprint envelope: 140.908446–141.048746°E, 42.302084–42.420657°N. Selected buildings: 55,906.
+
+### Geometry and population
+
+- A: LOD0 footprint extrusions; height is the min-to-max Z extent of that building's LOD1 solid. This is not a full LOD1 roof/wall mesh. min_height is omitted.
+- D: full LOD1 solids, converted to per-z16-tile local GLB and compressed with 14-bit position quantization plus Draco. This preserves source LOD1 face geometry up to conversion/quantization, unlike the footprint extrusion.
+- Source measuredHeight is absent for 4,447 buildings. They were not dropped: A uses the LOD1 solid Z extent as height, matching D's measured solid extent. Population IDs are matched, but the geometries are intentionally not equivalent.
+- The first full-city parser run exposed 51 solids with interior rings. The parser was corrected to retain and triangulate inner rings; the completed build reports 0 geometry conversion failures and all 55,906 buildings have usable LOD1 solids.
+- LOD1 solid height min/median/max: 2.0 / 5.819 / 71.572 m. Base Z min/median/max: -0.56 / 24.385 / 485.46 m.
+
+### Results
+
+| Metric | A · MVT footprint extrusion | D · Draco GLB solids |
+| --- | ---: | ---: |
+| Buildings | 55,906 | 55,906 |
+| Occupied z16 tiles | 374 | 369 |
+| Tile payload total | 3,448,161 B | 2,697,360 B |
+| PMTiles archive | 3,452,363 B | 2,698,536 B |
+| Tile payload median / P95 / max | 5,780 / 28,929 / 44,034 B | 4,752 / 20,624 / 32,560 B |
+
+D's archive is 753,827 B (21.84%) smaller than A's. D is 80.75% smaller than the same tiles as plain GLB (14,010,540 B before Draco). This conclusion is scoped to z16: archive tile sets differ because A clips MVT features at tile boundaries while D assigns complete buildings to an owner tile.
+
+### Time and environment
+
+- Partial source GML Range transfer: 22,778,095 B; extracted building files: 508,426,846 B.
+- A extraction/matching: 25.959 s; Tippecanoe: 1.862 s; PMTiles conversion: 0.162 s.
+- M1 parse/projection and plain GLB build total: 105.459 s (projection 3.588 s, GLB/OBJ tile conversion 74.255 s).
+- D Draco conversion: 94.241 s; PMTiles packaging: 0.0953 s.
+- Runtime: macOS 27.2.1 arm64; Python 3.9.6; Shapely 2.0.7; GDAL 3.13.1; Tippecanoe 2.79.0; PMTiles CLI 1.28.0; gltfpack 0.19; gltf-pipeline 4.3.1; MapLibre GL JS 6.20.0; Three.js 0.186.1; PMTiles.js 3.2.0.
+- Both generated archives passed pmtiles verify; all 369 D tile payloads were extracted and byte-compared with source GLBs.
+
+### Browser review and limits
+
+The local A/D viewer loaded the 369 D tiles and displayed buildings at central, west, east, south, and north parts of the city at their expected map locations. During a 5-second z17→z16.27–16.71 zoom capture, a central 64×64 pixel sample saw A buildings in 27/27 render samples and D buildings in 38/38; white/empty samples were 0 for either variant. This is a central-pixel diagnostic, not full-frame FPS, compositor refresh, or GPU-upload measurement.
+
+The all-city archive currently contains z16 only. Overview zooms, lower-zoom aggregation/generalization, GPU upload and frame performance, network cold-start, and quantitative PLATEAU/terrain residual remain unmeasured. Full-city output stays under ignored build/; only the earlier 261-building demo is published.
+
+### Reproduction
+
+First fetch the 100 building GML members with:
+
+```sh
+python3 scripts/fetch_muroran_buildings.py
+```
+
+Then run:
+
+```sh
+python3 scripts/build_m0.py --input data/raw/plateau-01205-muroran-2022-v4/udx/bldg --output-dir build/citywide/all-lod1-a --bbox 140.8 42.2 141.2 42.5 --zoom 16
+python3 scripts/build_m1.py --input data/raw/plateau-01205-muroran-2022-v4/udx/bldg --output-dir build/citywide/all-lod1-m1 --bbox 140.8 42.2 141.2 42.5 --zoom 16
+python3 scripts/build_m2_matched_mvt.py --input data/raw/plateau-01205-muroran-2022-v4/udx/bldg --output-dir build/citywide/all-lod1-a --bbox 140.8 42.2 141.2 42.5 --zoom 16
+python3 scripts/build_m2.py --input-dir build/citywide/all-lod1-m1 --m0-dir build/citywide/all-lod1-a --output-dir build/citywide/all-lod1-d --variants D
+python3 scripts/package_m2_pmtiles.py --input-dir build/citywide/all-lod1-d --output build/citywide/all-lod1-pmtiles/muroran-citywide.pmtiles --mvt-archive build/citywide/all-lod1-a/muroran-m0.pmtiles --m1-metrics build/citywide/all-lod1-m1/metrics.json
+```
+
+## E012 — D-only whole-city zoom coverage and pixel scale
+
+**Date:** 2026-12-03
+**Status:** Historical first multizoom build, superseded by E013's z13–z16 experiment and product archive. This run remains useful as a z12 control and earlier visual measurement.
+
+- The z12 build groups the same 55,906 LOD1 buildings into **4** owner tiles. Plain GLB payloads total **19,988,356 B**; after 14-bit Draco they total **1,535,376 B**. Tile payload median / P95 / max: **396,640 / 542,072 / 542,072 B**. PMTiles archive: **1,535,800 B**.
+- The existing z16 D tier has **369** tiles, **2,697,360 B** total Draco GLB payload, and **2,698,536 B** as a standalone PMTiles archive. Tile payload median / P95 / max: **4,752 / 20,624 / 32,560 B**.
+- Combined D-only archive, containing z12 and z16: **4,233,963 B**, 373 addressed tiles, payload sum **4,232,736 B**. PMTiles v3 type Unknown (0), compression None; all 373 payloads passed byte-for-byte extraction verification. This combined archive remains under 5 MB and far below GitHub's per-file 100 MiB repository cap.
+- Browser review loaded all four z12 tiles (the complete city) from PMTiles. Parse + Draco observations across separate page loads were **0.225–0.280 s**. At z12 the view reads as a useful whole-city 3D overview; z14–15 views using the same z12 tier remained visually coherent. This test loaded every tile at the selected zoom tier and did not cull to the viewport. GPU upload and compositor/FPS remain unmeasured.
+- Footprint pixel width was estimated from each LOD0 polygon's minimum rotated rectangle, using a local tangent-plane conversion near 42.36°N and Web Mercator pixel scale. Selected width percentiles were: P01 **1.29 m**, P05 **1.78 m**, P10 **2.05 m**, P25 **3.03 m**, median **6.97 m**, P75 **8.94 m**. Estimated pixel widths at z12: P05 **0.13 px**, P10 **0.15 px**, median **0.49 px**; at z16: P05 **2.01 px**, P10 **2.32 px**, median **7.89 px**. The minimum geometry width includes narrow/outlier footprints; these are indicators for choosing the map floor, not a screen-space visibility guarantee.
+- At the time of E012, the viewer used z12–z16: below z12, buildings were left to bvmap; z12–15 used four overview GLBs; z16 used 369 detail GLBs. E013 replaces this with z13–z16 data tiers and a z13–13.8 opacity ramp.
+- GLBs contain merged geometry only: the inspected z12 file has a single unnamed node and mesh, POSITION/index attributes, and no per-building IDs, extras, or semantic attributes. PMTiles supplies the external XYZ address. The product site describes Cesium GLTF reading as a future possibility, not a verified capability.
+
+The browser-facing proposal is now D-only. MVT A remains in the E001/E011 experimental record as a historical/control measurement; the product site does not build or serve a citywide A archive.
+
+## E013 — constrained faces, multizoom data and precision budget
+
+**Date:** 2026-12-03
+**Status:** The malformed roof was traced to unconstrained Delaunay filtering and fixed. Data zooms 12–16 were generated and measured; the product PMTiles contains only z13–16. The repaired building and opacity ramp were visually checked in the local browser; the full display z13–22 review remains open.
+
+### Geometry diagnosis and fix
+
+- The reported structure is PLATEAU building `01205-bldg-9832` in `63403798_bldg_6697_op.gml`. Its LOD1 top ring is valid and concave.
+- The old `shapely.ops.triangulate` path created 10 candidate triangles, then discarded triangles not fully covered by the polygon. Only 7 remained, covering **56.8%** of the roof area. This left the large triangular holes visible in the viewer.
+- GEOS constrained Delaunay triangulation returns 8 roof triangles and covers **100%** of the polygon area. The pipeline now calls the established GEOS C API (GEOS 3.10+), and checks the sum of triangle areas against the face area. Shapely remains pinned at 2.0.7; the local system GEOS is 3.14.1.
+- The corrected multizoom build retained all **55,906** LOD1 solids and reported **0** geometry failures. The report's z12–z16 test output has 538 tiles; the product archive deliberately excludes its 4 z12 control tiles.
+
+### Tile bytes
+
+All values below are compressed Draco GLB tile payloads. P95 is nearest-rank over sorted tile sizes.
+
+| Data zoom | Tiles | Payload total | Median / P95 / max |
+| --- | ---: | ---: | ---: |
+| z12 control | 4 | 1,529,640 B | 394,756 / 540,704 / 540,704 B |
+| z13 | 13 | 1,736,928 B | 163,968 / 343,640 / 343,640 B |
+| z14 | 38 | 1,983,424 B | 31,536 / 179,416 / 225,632 B |
+| z15 | 114 | 2,289,568 B | 12,704 / 67,544 / 87,664 B |
+| z16 | 369 | 2,734,944 B | 4,792 / 20,720 / 33,120 B |
+
+The z13–z16 product payload is **8,744,864 B**. Its verified PMTiles v3 archive is **8,746,517 B (8.34 MiB)**, containing 534 addressed tiles, tile type Unknown (0), and tile compression None. SHA-256: `127fcd84a76cb4b951a804ce1cd15f73f205d171c75b3cdd39a2e2cfcf7fafa3`. All archived payloads were extracted and byte-compared with their source GLBs. Including z12 as a product tier would add **1,529,640 B** of payload; z12 remains available in ignored build outputs for comparison.
+
+### Position resolution and display scale
+
+The D GLBs use 14-bit Draco position quantization. For each encoded position accessor, the quantization interval is its local-metre bounding span divided by 16,383. East/south are tile-local ground metres; up is metres. The table reports the per-tile maximum horizontal vertex displacement bound (half the diagonal of the east/south quantization cell):
+
+| Data zoom | P50 | P95 | Max |
+| --- | ---: | ---: | ---: |
+| z12 control | 0.251 m | 0.270 m | 0.270 m |
+| z13 | 0.122 m | 0.157 m | 0.157 m |
+| z14 | 0.072 m | 0.081 m | 0.081 m |
+| z15 | 0.036 m | 0.041 m | 0.043 m |
+| z16 | 0.018 m | 0.021 m | **0.026 m** |
+
+For z16, the encoded east grid step is 2.57 cm at the median, 3.00 cm at P95 and 4.17 cm at max; south is 2.72 / 2.97 / 3.87 cm; the vertical step is 0.19 / 0.56 / 0.91 cm. The worst tile is `16/58435/24248`.
+
+The Muroran dataset record assigns quality “Map Information Level 2500 equivalent.” PLATEAU describes that quality class as horizontal position standard deviation at or below 1.75 m and elevation at or below 0.66 m, while noting some datasets are more accurate. This is a statistical quality class, not a per-vertex maximum-error guarantee. The [Muroran dataset record](https://search.ckan.jp/datasets/www.geospatial.jp__ckan__dataset:plateau-01205-muroran-shi-2022) carries the class; PLATEAU's [accuracy explanation](https://www.mlit.go.jp/plateau/learning/tpc03-3/) defines the standard deviations. The downloaded individual GML members do not state a more precise numeric position error.
+
+At latitude 42.33° and MapLibre's 512 CSS-pixel world tile, map scale is approximately 7.064 m/px at z13, 4.057 m/px at z13.8, 0.883 m/px at z16, 0.221 m/px at z18 and 0.0138 m/px at z22. The z16 maximum quantization bound is 0.03 px at display z16, 0.12 px at z18 and 1.88 px at z22. The dataset's 1.75 m horizontal standard deviation corresponds to about 1.98 px at z16, 7.93 px at z18 and 127 px at z22. The worst z16 quantization bound is about 1.5% of the published 1.75 m standard deviation; even at z22, source-position uncertainty is much larger than the quantization step. At ordinary display zooms, 14-bit quantization is therefore comfortably finer than the source quality class. At z22 the quantization grid itself can become visible at edges, but finer encoding would not restore source detail. This supports z16 as a sensible data maximum and z18 as a sensible default display cap; z22 is an overzoom review point, not a precision target.
+
+In the local browser, the reported building was revisited at display z15.36 after rebuilding the roof with constrained triangulation; the formerly missing triangular roof area was filled. At z12.9 the D layer was removed and the bvmap 2D context remained. The loaded z13 layer was invisible at display z13 (opacity 0), visibly semi-transparent at z13.4 (opacity 0.5), and opaque at z13.8 (opacity 1). The opacity function updates on each MapLibre `zoom` event, while tile-tier changes happen at `zoomend`.
+
+Representative views at display z13, 13.4, 13.8, 14, 15, 16, 17, 18, 20, 21 and 22 were reviewed. The viewer loaded the matching z13, z14 and z15 tiers and z16 at display z16 and above; the z16 panel reported 369 tiles, 2.61 MiB, and 0.328 s parse+Draco in this browser session. Views stayed aligned with the basemap across those transitions. z18 and z22 were compared on the same target area: z22 displayed the same z16 geometry at a much tighter crop, with no new shape detail and no obvious quantization artifacts in the reviewed roof edges. z18 keeps more surrounding context and is the more useful default cap; z22 remains functional as an inspection overzoom.
+
+MapLibre GL JS 6.20.0 requires WebGL2; its custom layer receives the WebGL2 context, which this page passes to Three.js. The GLB is decoded by GLTFLoader/DRACOLoader and rendered in that shared WebGL2 context. This is not a direct shader feed.
+
+### Runtime and limits
+
+- Input GML: **508,426,846 B** (100 building GML files). The five-level build took **565.526 s** end to end; M1 geometry generation took **374.997 s**, D Draco conversion **142.031 s**, and packaging the four product tiers **0.178 s**.
+- Environment: macOS 27.2.1 arm64; Python 3.9.6; Shapely 2.0.7; GEOS C API 3.14.1; GDAL 3.13.1; gltfpack 0.19; gltf-pipeline 4.3.1; PMTiles CLI 1.28.0; MapLibre GL JS 6.20.0; Three.js 0.186.1.
+- The current viewer shows D from display z13 and fades to full opacity at z13.8. Data tiers13–16 are selected at display z13–16, and z16 is reused through z22. The repaired building, fade, below-z13 handoff, and representative z13–22 views were visually checked. GPU upload, full-frame FPS, and terrain residual remain unmeasured.

@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>室蘭市全域 — MuroranTiles D</title>
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.20.0/dist/maplibre-gl.css">
+  <style>
+    html, body, #map { width: 100%; height: 100%; margin: 0; }
+    body { color: #f4f1e8; font: 13px/1.45 system-ui, sans-serif; }
+    #panel { position: absolute; z-index: 2; top: 12px; left: 12px; width: min(310px, calc(100vw - 24px));
+      padding: 12px; border: 1px solid #f6d28c3b; border-radius: 12px; background: #101712eb;
+      box-shadow: 0 8px 32px #0008; backdrop-filter: blur(12px); }
+    #panel.minimized { width: auto; padding: 7px 10px; }
+    .header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .brand { display: grid; gap: 1px; }
+    .brand strong { font-size: 15px; letter-spacing: .02em; }
+    .brand span { color: #d1b77c; font-size: 10px; letter-spacing: .13em; text-transform: uppercase; }
+    button { border: 1px solid #ffffff2b; border-radius: 7px; background: #ffffff12; color: inherit;
+      font: inherit; cursor: pointer; }
+    #toggle { min-width: 30px; padding: 3px 8px; }
+    #panel-content { margin-top: 9px; }
+    #panel.minimized #panel-content { display: none; }
+    h1 { margin: 0 0 4px; font-size: 18px; font-weight: 650; }
+    p { margin: 4px 0; color: #c6c9bd; }
+    #stats { margin-top: 10px; padding-top: 9px; border-top: 1px solid #ffffff24;
+      color: #f5d98f; white-space: pre-wrap; font-variant-numeric: tabular-nums; }
+    .note { margin-top: 7px; color: #aeb8ad; font-size: 11px; }
+    .credit { position: absolute; z-index: 1; left: 12px; bottom: 24px; color: #d9dfd8;
+      text-shadow: 0 1px 4px #000; font-size: 11px; pointer-events: none; }
+    #map .maplibregl-ctrl-attrib { max-width: min(600px, 75vw); }
+    @media (max-width: 520px) { #panel { top: 8px; left: 8px; width: min(280px, calc(100vw - 16px)); } }
+  </style>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/",
+      "maplibre-gl": "https://unpkg.com/maplibre-gl@6.20.0/dist/maplibre-gl.mjs",
+      "pmtiles": "https://unpkg.com/pmtiles@3.2.0/dist/pmtiles.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <section id="panel" aria-label="MuroranTiles information">
+    <div class="header">
+      <div class="brand"><strong>MuroranTiles</strong><span>D · DRACO GLB / PMTILES</span></div>
+      <button id="toggle" type="button" aria-expanded="true" aria-label="情報パネルを最小化">−</button>
+    </div>
+    <div id="panel-content">
+      <h1>室蘭市全域の3D建物</h1>
+      <p>PLATEAUのLOD1建物55,906棟を、XYZタイルのDraco圧縮GLBとしてPMTilesに収録。</p>
+      <p>MapLibre GL JSとStarsのbvmapを使った、専用3Dタイルサーバー不要の配信提案です。</p>
+      <div id="stats">タイルを読み込み中…</div>
+      <div class="note">地図の位置・ズーム・俯角・方位はURLの #map に保存されます。共有して表示位置を伝えられます。</div>
+      <div class="note">z13から建物が現れ、z13.8で全表示。データz13〜16を表示z13〜22で試験中です。GLBに建物IDや個別属性は含みません。</div>
+    </div>
+  </section>
+  <div class="credit">出典：国土交通省 PLATEAU 室蘭市（2022年度）</div>
+  <div id="map"></div>
+  <script src="https://unpkg.com/pmtiles@3.2.0/dist/pmtiles.js"></script>
+  <script type="module">
+    import * as maplibregl from 'maplibre-gl';
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+
+    const stats = document.getElementById('stats');
+    const panel = document.getElementById('panel');
+    const toggle = document.getElementById('toggle');
+    toggle.addEventListener('click', () => {
+      const hidden = panel.classList.toggle('minimized');
+      toggle.textContent = hidden ? '+' : '−';
+      toggle.setAttribute('aria-expanded', String(!hidden));
+    });
+    window.addEventListener('error', event => {
+      stats.textContent = '読み込みエラー: ' + (event.message || 'JavaScript error');
+    });
+    window.addEventListener('unhandledrejection', event => {
+      stats.textContent = '読み込みエラー: ' + (event.reason?.message || String(event.reason));
+    });
+
+    const map = new maplibregl.Map({
+      container: 'map',
+      style: 'https://stars.optgeo.org/style/bvmap-koicha-nightsky',
+      center: [140.99, 42.36],
+      zoom: 13,
+      pitch: 48,
+      bearing: -18,
+      minZoom: 7,
+      maxZoom: 22,
+      maxPitch: 75,
+      hash: 'map',
+      canvasContextAttributes: { antialias: true }
+    });
+    map.addControl(new maplibregl.NavigationControl(), 'top-right');
+
+    const archive = new pmtiles.PMTiles(new URL('./muroran-citywide.pmtiles', location.href).href);
+    function formatBytes(value) {
+      const units = ['B', 'KiB', 'MiB', 'GiB'];
+      let size = value;
+      let unit = 0;
+      while (size >= 1024 && unit < units.length - 1) {
+        size /= 1024;
+        unit++;
+      }
+      const digits = unit === 0 ? 0 : 2;
+      return size.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits }) + ' ' + units[unit];
+    }
+    const scene = new THREE.Scene();
+    const keyLight = new THREE.DirectionalLight(0xffdf9b, 6.0);
+    keyLight.position.set(-2, -3, 5);
+    const fillLight = new THREE.DirectionalLight(0xb9d7ff, 2.2);
+    fillLight.position.set(4, 2, -3);
+    const furnaceLight = new THREE.DirectionalLight(0xff8a36, 1.7);
+    furnaceLight.position.set(-4, 2, -1);
+    scene.add(new THREE.HemisphereLight(0xeaf4ff, 0x46200d, 2.2), keyLight, fillLight, furnaceLight);
+    const groups = [];
+    let renderer;
+    let mapLayer;
+    let firstSymbol;
+    let tileManifest;
+    let shownLevel = -1;
+    let loadToken = 0;
+
+    function multiply4(a, b) {
+      const out = new Float64Array(16);
+      for (let column = 0; column < 4; column++) {
+        for (let row = 0; row < 4; row++) {
+          for (let k = 0; k < 4; k++) out[column * 4 + row] += a[k * 4 + row] * b[column * 4 + k];
+        }
+      }
+      return out;
+    }
+
+    function tileCenter(z, x, y) {
+      const n = 2 ** z;
+      const lon = (x + 0.5) / n * 360 - 180;
+      const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) / n))) * 180 / Math.PI;
+      return [lon, lat];
+    }
+
+    function disposeScene(root) {
+      root.traverse(node => {
+        if (node.geometry) node.geometry.dispose();
+        if (node.material) {
+          const materials = Array.isArray(node.material) ? node.material : [node.material];
+          for (const material of materials) {
+            for (const value of Object.values(material)) if (value && value.isTexture) value.dispose();
+            material.dispose();
+          }
+        }
+      });
+    }
+
+    function clearGroups() {
+      for (const group of groups.splice(0)) {
+        scene.remove(group);
+        disposeScene(group);
+      }
+    }
+
+    class MuroranBuildingsLayer {
+      id = 'muroran-buildings';
+      type = 'custom';
+      renderingMode = '3d';
+      onAdd(mapInstance, gl) {
+        this.map = mapInstance;
+        renderer = new THREE.WebGLRenderer({ canvas: mapInstance.getCanvas(), context: gl, antialias: true });
+        renderer.autoClear = false;
+      }
+      render(gl, input) {
+        const mapMatrix = input && input.defaultProjectionData && input.defaultProjectionData.mainMatrix;
+        if (!mapMatrix) return;
+        const center = this.map.getCenter();
+        const anchor = maplibregl.MercatorCoordinate.fromLngLat(center, 0);
+        const anchorScale = anchor.meterInMercatorCoordinateUnits();
+        const anchorFrame = [
+          anchorScale, 0, 0, 0, 0, anchorScale, 0, 0,
+          0, 0, anchorScale, 0, anchor.x, anchor.y, anchor.z, 1
+        ];
+        const anchoredMatrix = multiply4(mapMatrix, anchorFrame);
+        this.camera.projectionMatrix.fromArray(anchoredMatrix);
+        this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
+        for (const group of groups) {
+          const scale = group.tileScale / anchorScale;
+          group.matrix.set(
+            scale, 0, 0, (group.tileOrigin.x - anchor.x) / anchorScale,
+            0, 0, scale, (group.tileOrigin.y - anchor.y) / anchorScale,
+            0, scale, 0, (group.tileOrigin.z - anchor.z) / anchorScale,
+            0, 0, 0, 1
+          );
+          group.matrixWorldNeedsUpdate = true;
+        }
+        renderer.resetState();
+        renderer.render(scene, this.camera);
+      }
+      camera = new THREE.Camera();
+      onRemove() { renderer && renderer.dispose(); }
+    }
+
+    function activeZoomLevel() {
+      const zoom = map.getZoom();
+      if (zoom < 13) return null;
+      return Math.min(16, Math.floor(zoom));
+    }
+
+    function opacityForZoom() {
+      return THREE.MathUtils.clamp((map.getZoom() - 13) / 0.8, 0, 1);
+    }
+
+    function applyBuildingsOpacity() {
+      const opacity = opacityForZoom();
+      for (const group of groups) group.traverse(node => {
+        if (!node.isMesh) return;
+        const material = node.material;
+        const transparent = opacity < 0.999;
+        if (material.transparent !== transparent) {
+          material.transparent = transparent;
+          material.depthWrite = !transparent;
+          material.needsUpdate = true;
+        }
+        material.opacity = opacity;
+      });
+      map.triggerRepaint();
+    }
+
+    async function showLevel(level) {
+      if (level === shownLevel) return;
+      const token = ++loadToken;
+      clearGroups();
+      shownLevel = level;
+      if (level === null) {
+        if (map.getLayer(mapLayer.id)) map.removeLayer(mapLayer.id);
+        stats.textContent = 'Dの表示範囲外 · z13未満はbvmapの2D地図を表示';
+        return;
+      }
+      if (!map.getLayer(mapLayer.id)) map.addLayer(mapLayer, firstSymbol);
+      const rows = tileManifest.D.tiles.filter(row => row.zxy[0] === level);
+      const levelStats = tileManifest.D.zoom_levels.find(row => row.zoom === level);
+      if (!rows.length) {
+        stats.textContent = 'z' + level + 'のGLBタイルがありません';
+        return;
+      }
+      stats.textContent = 'D · z' + level + ' / ' + rows.length + 'タイルを読み込み中…';
+      const loader = new GLTFLoader();
+      const draco = new DRACOLoader();
+      draco.setDecoderPath('https://www.gstatic.com/draco/v1/decoders/');
+      loader.setDRACOLoader(draco);
+      let transferred = 0;
+      let decodeMs = 0;
+      const loadStarted = performance.now();
+      for (const row of rows) {
+        const [z, x, y] = row.zxy;
+        const tile = await archive.getZxy(z, x, y);
+        if (!tile || !tile.data) throw new Error('PMTiles tile not found: ' + z + '/' + x + '/' + y);
+        transferred += tile.data.byteLength;
+        const parseStarted = performance.now();
+        const gltf = await loader.parseAsync(tile.data, location.href);
+        decodeMs += performance.now() - parseStarted;
+        if (token !== loadToken) {
+          disposeScene(gltf.scene);
+          draco.dispose();
+          return;
+        }
+        gltf.scene.traverse(node => {
+          if (node.isMesh) node.material = new THREE.MeshStandardMaterial({
+          color: '#ffca55', metalness: 0.16, roughness: 0.28, side: THREE.DoubleSide,
+          opacity: opacityForZoom(), transparent: opacityForZoom() < 0.999,
+          depthWrite: opacityForZoom() >= 0.999
+          });
+        });
+        const group = new THREE.Group();
+        const origin = maplibregl.MercatorCoordinate.fromLngLat(tileCenter(z, x, y), 0);
+        group.matrixAutoUpdate = false;
+        group.tileOrigin = origin;
+        group.tileScale = origin.meterInMercatorCoordinateUnits();
+        group.matrixWorldNeedsUpdate = true;
+        group.add(gltf.scene);
+        scene.add(group);
+        groups.push(group);
+      }
+      draco.dispose();
+      if (token !== loadToken) return;
+      applyBuildingsOpacity();
+      map.triggerRepaint();
+      const elapsed = (performance.now() - loadStarted) / 1000;
+      stats.textContent =
+        'D · LOD1 · z' + level + ' / ' + rows.length + 'タイル\n' +
+        '転送GLB ' + formatBytes(transferred) + ' · parse + Draco ' + (decodeMs / 1000).toFixed(3) + ' s\n' +
+        'レベル合計 ' + formatBytes(levelStats.tile_payload_bytes) + ' · 読込全体 ' + elapsed.toFixed(3) + ' s';
+    }
+
+    map.on('load', async () => {
+      map.addSource('mapterhorn-dem', {
+        type: 'raster-dem', url: 'https://stars.optgeo.org/mapterhorn-japan-bridge',
+        tileSize: 512, encoding: 'terrarium'
+      });
+      map.setTerrain({ source: 'mapterhorn-dem', exaggeration: 1 });
+      firstSymbol = map.getStyle().layers.find(layer => layer.type === 'symbol')?.id;
+      mapLayer = new MuroranBuildingsLayer();
+      tileManifest = await fetch('./muroran-citywide-data.json').then(response => {
+        if (!response.ok) throw new Error('タイル一覧の取得に失敗: ' + response.status);
+        return response.json();
+      });
+      const levelSummary = tileManifest.D.zoom_levels.filter(row => row.zoom >= 13).map(row =>
+        'z' + row.zoom + ': ' + row.tile_count + 'タイル / ' + formatBytes(row.tile_payload_bytes)
+      ).join(' · ');
+      stats.textContent = 'PMTiles ' + formatBytes(tileManifest.D.pmtiles_bytes) +
+        ' · ' + tileManifest.D.tile_count + 'タイル\n' + levelSummary;
+      map.on('zoomend', () => showLevel(activeZoomLevel()).catch(error => {
+        stats.textContent = '読み込みエラー: ' + error.message;
+      }));
+      map.on('zoom', applyBuildingsOpacity);
+      showLevel(activeZoomLevel()).catch(error => {
+        stats.textContent = '読み込みエラー: ' + error.message;
+      });
+    });
+    map.on('error', event => {
+      if (event.error) stats.textContent = '地図エラー: ' + event.error.message;
+    });
+  </script>
+</body>
+</html>
