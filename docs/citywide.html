@@ -909,10 +909,10 @@
         tileSize: 512, encoding: 'terrarium'
       });
       for (const id of ['bvmap-建築物0', 'bvmap-建築物1']) {
-        if (map.getLayer(id)) map.setPaintProperty(id, 'fill-color', '#8299b4');
+        if (map.getLayer(id)) map.setPaintProperty(id, 'fill-color', '#4f5962');
       }
       for (const id of ['bvmap-建築物の外周線0', 'bvmap-建築物の外周線1']) {
-        if (map.getLayer(id)) map.setPaintProperty(id, 'line-color', '#b9c7d8');
+        if (map.getLayer(id)) map.setPaintProperty(id, 'line-color', '#66717a');
       }
       map.setTerrain({ source: 'mapterhorn-dem', exaggeration: 1 });
       firstSymbol = map.getStyle().layers.find(layer => layer.type === 'symbol')?.id;
