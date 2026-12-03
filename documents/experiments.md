@@ -805,11 +805,11 @@ The same viewer now keeps the Dorayaki-derived dark blue water fill visible thro
 
 ## E028 — Initial comparison with PLATEAU 3D Tiles
 
-**Status:** Started; one small, spatially matched delivery sample has been measured. A source-version mismatch keeps it preliminary.
+**Status:** A 1,056-building, exact-ID, same-source-version, same-LOD comparison is measured. The first spatial sample remains as a record of the discovery path.
 
 The [Source Cooperative `smartmaps/xing` catalog](https://source.coop/smartmaps/xing) is public and describes PLATEAU vector and 3D Tiles. Its contents include FY2020 Sapporo building sets by ward and LOD. The Chuo Ward LOD1 and LOD2 sets are candidate inputs near the current sample. Indexed catalog entries show legacy `.b3dm` content in at least some of the LOD2 sets. This is an existing 3D Tiles distribution, not evidence that its package is current or directly comparable.
 
-The catalog README says its selection is limited to **PLATEAU Standard Product Specification V3**. The current Sapporo D and MVT builds use the FY2020 4.1 product-specification input. Treat the xing results as a delivery-format sample until the same source vintage can be matched or the geometry differences are measured.
+The catalog README says its xing selection is limited to **PLATEAU Standard Product Specification V3**. The earlier Sapporo corridor D and MVT builds used FY2020 specification 4.1, so their comparison to xing was not controlled. The follow-up below uses the official V3 source and the exact building IDs from xing.
 
 ### Initial Odori sample
 
@@ -846,4 +846,88 @@ For the same geography and useful visual detail, how many bytes must a client re
 
 The public catalog lists Chuo Ward LOD1, LOD2, LOD2 without textures, LOD3 and LOD4 building products for Sapporo City FY2020. Search-indexed Source Cooperative object pages confirm `.b3dm` content in Sapporo sets. For example, the Chuo LOD3 catalog lists `data100.b3dm` at 5.62 MB and `data111.b3dm` at 2.15 MB. These individual objects establish that a single delivered 3D Tiles content file can exceed the full 2.50 MiB corridor D archive, but they are **not a matched size comparison**: their bounds, LOD and selected geometry have not been matched. Indexed listings also report the Chuo LOD4 `tileset.json` as 3.82 MB; this unusual manifest size itself warrants inspection before interpreting the set.
 
-The restricted default shell initially could not resolve `data.source.coop`; a header-only request through the approved network path succeeded. The manifest and only the three intersecting LOD1 leaf objects have now been downloaded and inspected. Next, match a like-for-like source release or build a D subset limited to LOD1, compare actual building footprints/IDs, and measure cold-view requests from both hierarchies with the same camera and visible area. Then inspect the Chuo LOD2 hierarchy for its equivalent view. Do not infer total ward size or declare a winner from this sample.
+The restricted default shell initially could not resolve `data.source.coop`; an approved network path then fetched the manifest and only three intersecting LOD1 leaves. The exact-ID follow-up below resolves the source-version, population, and LOD mismatches. It does not measure cold-browser request behavior or compare the Chuo LOD2 hierarchy.
+
+### Exact-ID comparison with the official V3 source
+
+The Sapporo CKAN catalog provides separate FY2020 **CityGML (v3)** and **3D Tiles, MVT (v3)** products. The V3 CityGML is the source vintage declared by xing. The six meshes named by the three B3DM batch tables are `64414266`, `64414267`, `64414268`, `64414276`, `64414277`, and `64414278`. They total **254,360,409 B** expanded. The individual mesh SHA-256 values are:
+
+| Mesh | Expanded GML bytes | SHA-256 |
+| --- | ---: | --- |
+| `64414266` | 21,623,695 | `606ad431d109816398edb03d1d320e40f7f41ec65c3f382c7201651d5ccb3150` |
+| `64414267` | 26,325,404 | `c674022c79476696f1ff5446b6cc7149f178596921fe8536fc7f699285c53faa` |
+| `64414268` | 44,478,187 | `d75fb72aa0fe4a085d1fc24060eaa974c9d3c2bd5d093c99fd6234145d442c37` |
+| `64414276` | 14,961,324 | `a0e04bff042ce1198827a39d00ee2af820e48217ad9319979e6a9a40a6c142d6` |
+| `64414277` | 19,528,331 | `ab37be8dbac04c7a570d7434b6443f38b74a1370b31b64a40db804f42ab70a91` |
+| `64414278` | 127,443,468 | `e4cc9748b34e8602e961514e51ae686fc78fa5ba19c91d4df9ee6080484edbbc` |
+
+The xing `gml_id` list contains **1,056 unique buildings**. Every ID appears in these six source GML meshes and has an LOD1 solid. The revised M1 script accepts that ID list using `--building-ids`; it rejects IDs without a footprint inside the fixed bounds. M1 then produced all 1,056 buildings as LOD1 with zero geometry failures. The MVT control consumed those same M1 metrics and checked the same ID set and LOD counts.
+
+The full selected population has **35,668 triangles** in both the three xing GLBs and the twelve D GLBs. The xing GLBs expose 106,994 positions and carry `NORMAL`, `COLOR_0`, and `_BATCHID`; D exposes 19,936 positions and only `POSITION`. D uses tile-local coordinates and quantizes each smaller z16 tile independently. This helps explain the byte difference. Triangle count and exact IDs match, although this does not assert vertex-by-vertex coordinate equality.
+
+| Same 1,056 V3 LOD1 buildings | Tile contents | Tile bytes | Index / archive bytes |
+| --- | ---: | ---: | ---: |
+| xing B3DM, three leaf tiles | 3 | 7,811,252 | 107,657 B tileset manifest |
+| xing embedded Draco GLB only | 3 | 3,870,380 | — |
+| MuroranTiles D, Draco GLB | 12 | 94,824 | 95,271 B PMTiles archive |
+| A, minimal height/base MVT | 12 | 45,571 | 46,910 B PMTiles archive |
+
+The xing B3DM tile median / P95 / max is 2,552,336 / 3,437,548 / 3,437,548 B. D is **98.8% smaller** than the three B3DM payloads (82.4× by tile-payload bytes); its full PMTiles archive is 95,271 B versus 7,918,909 B for the xing tileset manifest plus these three content objects (83.1×). The embedded xing GLBs alone are **40.8×** larger than D's Draco payload. These are bytes for the exact same source buildings and LOD1, not just nearby areas.
+
+MVT is **2.03× smaller** than D by full archive size. It uses an LOD0 footprint extrusion with only `height` and `base_z`; it does not preserve the LOD1 triangle surfaces. The xing B3DM also carries per-building GML IDs and descriptive attributes. D deliberately omits them. The results therefore show a strong compactness advantage over this xing 3D Tiles product for the selected geometry, alongside a size penalty versus minimal MVT and a different attribute contract. They do not establish a universal ranking across tilers, quantization, semantics, or LODs.
+
+### Timings and reproduction
+
+M1 processed the 254,360,409 B of source GML in 22.962 s including extraction and projection; projection took 0.897 s and GLB conversion 4.877 s. D Draco conversion took 9.424 s; PMTiles packaging took 0.136 s. The MVT extraction and GeoJSON write took 24.076 s, Tippecanoe 0.440 s, and PMTiles packaging 0.223 s. Both PMTiles builds contain 12 z16 tiles. D tile median / P95 / max is 5,096 / 21,944 / 21,944 B; MVT is 2,466.5 / 10,108 / 10,108 B. `pmtiles verify` passed and D archived payloads matched the 12 source GLBs byte for byte.
+
+The M1 ID allowlist SHA-256 is `9a37638fcd1bffe24a36be2e55a621d9cba68798d56e82c337fc9d99f5b164d3`; the six-GML combined digest is `237470c9eab4a12ff0273de10aef67e73fc8dc3541352fc946f72b55d9a19638`. Python 3.9.6, Shapely 2.0.7, GDAL 3.13.1, gltfpack 0.18 (the existing build used for the city corridor), gltf-pipeline 4.3.1, Tippecanoe 2.79.0, and PMTiles CLI 1.28.0 ran on macOS 27.2.1 arm64.
+
+For a repeat, fetch the six individual GML members from the official [V3 CityGML product](https://assets.cms.plateau.reearth.io/assets/19/748b09-977d-4fff-bad6-4e90a85f6b0b/01100_sapporo-shi_city_2020_citygml_6_op.zip) and the three exact xing B3DM objects above. The official CMS exposes each mesh below `udx/bldg/`. Extract `gml_id` from the B3DM batch tables into one ID per line:
+
+```sh
+work=/Volumes/dorayaki/murorantiles-sapporo-trial/xing-v3-match
+mkdir -p "$work/gml" "$work/xing"
+for mesh in 64414266 64414267 64414268 64414276 64414277 64414278; do
+  curl -fL "https://assets.cms.plateau.reearth.io/assets/19/748b09-977d-4fff-bad6-4e90a85f6b0b/01100_sapporo-shi_city_2020_citygml_6_op/udx/bldg/${mesh}_bldg_6697_op.gml" \
+    -o "$work/gml/${mesh}_bldg_6697_op.gml"
+done
+```
+
+Save the three xing `.b3dm` objects as `$work/xing/data27.b3dm`, `data36.b3dm`, and `data37.b3dm`, then extract the batch tables:
+
+```sh
+python3 - "$work" <<'PY'
+import json, struct, sys
+from pathlib import Path
+work = Path(sys.argv[1])
+ids = set()
+for path in sorted((work / "xing").glob("*.b3dm")):
+    data = path.read_bytes()
+    _, _, ft_json, ft_bin, bt_json, bt_bin = struct.unpack_from("<6I", data, 4)
+    start = 28 + ft_json + ft_bin
+    batch = json.loads(data[start:start + bt_json].rstrip(b" \\0"))
+    ids.update(batch["gml_id"])
+(work / "xing-lod1-ids.txt").write_text("".join(value + "\n" for value in sorted(ids)))
+print(len(ids), "unique IDs")
+PY
+```
+
+Then run:
+
+```sh
+work=/Volumes/dorayaki/murorantiles-sapporo-trial/xing-v3-match
+python3 scripts/build_m1.py --gltfpack /path/to/gltfpack --input "$work/gml" \
+  --bbox 141.3357524185551 43.057614743455645 141.36217729823565 43.06254375220588 \
+  --zooms 16 --building-ids "$work/xing-lod1-ids.txt" --output-dir "$work/m1-matched"
+python3 scripts/build_m2.py --gltf-pipeline /path/to/gltf-pipeline \
+  --input-dir "$work/m1-matched" --output-dir "$work/d" --variants D
+python3 scripts/package_m2_pmtiles.py --input-dir "$work/d/D" \
+  --metrics "$work/d/metrics.json" --m1-metrics "$work/m1-matched/metrics.json" \
+  --output "$work/sapporo-xing-lod1-d.pmtiles"
+python3 scripts/build_m2_matched_mvt.py --input "$work/gml" \
+  --bbox 141.3357524185551 43.057614743455645 141.36217729823565 43.06254375220588 \
+  --zoom 16 --match-m1-metrics "$work/m1-matched/metrics.json" \
+  --minimal-properties --output-dir "$work/mvt-minimal"
+```
+
+This is an exact-population packaging comparison, not yet a cold-browser request trace. The next check should record bytes and request count for a fixed view from the xing hierarchy and D/PMTiles, including manifest and range-directory reads, then compare decode time. Inputs and outputs remain on the external volume; the corridor archive is not in Git.
