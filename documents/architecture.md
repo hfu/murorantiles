@@ -23,7 +23,7 @@ The reproducible entry point is scripts/build_citywide_d.py. The script fetches 
 - Buildings: 55,906 usable LOD1 solids. GML inner rings are retained and triangulated.
 - Tile ownership: a building's representative footprint point selects its XYZ tile. The full building stays in one tile; no mesh clipping.
 - Product data zooms: z13 (13 tiles), z14 (38), z15 (114), and z16 (369). z12 remains a comparison control and is excluded from the product archive. The viewer selects the corresponding data tier at map zooms 13–16 and reuses z16 through display zoom 22.
-- Buildings fade in from display zoom 13 to 13.8; below 13 the basemap supplies 2D context. A display cap of 18 is the current precision-based recommendation. The page stays adjustable to 22 while visual review continues.
+- Display: buildings fade from transparent at z13 to opaque at z13.8; below 13 the basemap supplies 2D context. The current display maxzoom is z22; data z16 is reused for display z17–22. This extends the camera's flight range, not the source geometry detail.
 - Local coordinates use +X east, +Y up, +Z south, in metres relative to the Web Mercator tile centre. The renderer swaps the model axes once into MapLibre's east/south/up frame.
 - GLB has merged geometry and no per-building IDs or semantic properties.
 

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ja">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -34,22 +34,23 @@
     <div class="eyebrow">Muroran · Hokkaido · PLATEAU</div>
     <h1>MuroranTiles</h1>
     <div class="tagline">Compact 3D buildings in everyday map tiles.</div>
-    <p class="lead">室蘭の建物をDraco圧縮GLBにし、いつものXYZタイルとしてPMTilesに収録。専用の3Dタイルサーバーを運用せず、MapLibre GL JSとbvmapの上で市全域を立体表示する提案です。</p>
-    <a class="map-link" href="./citywide.html">室蘭市全域の3Dを見る <span aria-hidden="true">↗</span></a>
+    <p class="lead">We turn Muroran buildings into Draco-compressed GLB tiles. PMTiles serves them by ordinary XYZ address. MapLibre shows the whole city. No 3D tile server is needed.</p>
+    <a class="map-link" href="./citywide.html">Explore Muroran <span aria-hidden="true">↗</span></a>
     <section class="facts" aria-label="Muroran D prototype measurements">
       <div class="fact"><strong>55,906</strong><span>LOD1 buildings</span></div>
       <div class="fact"><strong>8.34 MiB</strong><span>z13–16 PMTiles</span></div>
       <div class="fact"><strong>0.12 px</strong><span>z16 quantization bound at display z18</span></div>
     </section>
-    <h2>提案の中身</h2>
-    <p>PLATEAU CityGMLのLOD1形状を、タイルごとのDraco圧縮GLBに変換します。PMTilesは標準のXYZアドレスを保ち、タイルを必要な範囲だけ読み出せます。GLBには建物IDや個別属性を持たせず、位置と形状に絞っています。</p>
-    <p>表示ズーム13から建物が現れ、13.8で全表示します。データズーム13〜16を表示ズーム13〜22で試験中です。z12は比較用の実験に残し、製品アーカイブには含めません。z13未満はbvmapの2D地図に任せます。地図の位置・ズーム・俯角・方位はURLの <code>#map</code> に保存されます。</p>
-    <h2>標準形式の上に組み立てる</h2>
-    <p>配布はPMTiles v3、建物ペイロードは通常のglTF 2.0 GLBとDracoです。MapLibre向けの小さなGLB表示層で描画します。CityGMLからGLBを取り出す経路を保つため、将来Cesiumなど別のglTF対応レンダラーから読む可能性も残します。Cesiumでの読み込みはまだ検証していません。</p>
-    <h2>データとライセンス</h2>
-    <p>建物データの出典は国土交通省 PLATEAU「室蘭市（2022年度）」です。PLATEAUデータの利用条件と出典表示は、プロジェクト自身のソフトウェアライセンスとは別に適用されます。</p>
+    <h2>The proposal</h2>
+    <p>We convert PLATEAU LOD1 buildings to Draco GLB tiles. PMTiles keeps standard XYZ addresses. Each GLB carries shape and placement, with no building attributes.</p>
+    <p>Display zoom and data zoom are separate. Buildings fade in from z13 to z13.8. Data tiers run from z13 to z16. Above z16, the viewer reuses z16. Below z13, bvmap supplies the 2D map. The z12 control stays in the experiment record, outside the product archive.</p>
+    <p>The display cap is z22. The data cap is z16. Overzoom adds no geometry detail. Fly over the steelworks, Tsukiji and Muroran Station toward Cape Chikyu. The URL hash stores the map view.</p>
+    <h2>Built on common formats</h2>
+    <p>The archive is PMTiles v3. Each tile is a standard glTF 2.0 GLB with Draco compression. A small MapLibre custom layer draws it. The same GLBs may work in Cesium, but that path is not tested.</p>
+    <h2>Data and license</h2>
+    <p>Building data: MLIT PLATEAU, Muroran City, FY2022. PLATEAU terms and attribution are separate from this project's software license.</p>
     <footer>
-      <a href="https://github.com/hfu/murorantiles">ソースコードと実験記録</a>
+      <a href="https://github.com/hfu/murorantiles">Source and experiment log</a>
       · Project materials: CC0 1.0
       · PLATEAU source data: attribution required
       · MuroranTiles is an experiment, not a standard
