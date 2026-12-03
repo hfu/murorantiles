@@ -25,9 +25,9 @@ Updated: 2026-12-04
 5. [ ] Verify the library roof against the PLATEAU mesh and plan the City Hall jump to it. Review both endpoints and the arc under the z22 display cap.
 6. [x] Extend Sapporo to nine meshes with whole-building LOD1 fallback. Verify the archive and compare to minimal MVT extrusion for the same building IDs. See E023.
 7. [x] Reconcile the Sapporo size comparison, cinematic route, homepage and architecture notes. See E026–E028.
-8. [x] Review this Sapporo work, record the xing 3D Tiles sample, and update PR #3. Continue the controlled xing comparison as follow-up.
+8. [x] Review this Sapporo work, record the matched xing size comparison, and update PR #3.
 
-**Stage 8 of 8.** Sapporo expansion, matched MVT controls, recovered LOD2 geometry, cinematic Odori route, coastal palette and experiment notes are in PR #3. The first xing sample is measured in E028; its source-version mismatch keeps the broader comparison open. Muroran's continuous route-clearance audit also remains open.
+**Stage 8 of 8.** Sapporo expansion, matched MVT controls, recovered LOD2 geometry, cinematic Odori route, coastal palette, and exact-ID V3 comparison are recorded in E025–E028 and PR #3. A cold-view request/decode comparison and Muroran's continuous route-clearance audit remain open.
 
 ## Pages review
 
@@ -36,7 +36,8 @@ Updated: 2026-12-04
 - [x] Open [PR #3](https://github.com/hfu/murorantiles/pull/3) for the previous Pages update.
 - [x] Compare the central-to-south Sapporo sample with matched IDs and data zoom. See E026.
 - [x] Test a low, cinematic Odori Park route in the shared Sapporo viewer. See E027.
-- [ ] Complete the controlled Murorantiles vs xing comparison. Reconcile PLATEAU source version, LOD, building population, spatial coverage, and cold-view request bytes. The first Odori B3DM sample is in E028 but is not conclusive.
+- [x] Compare D and minimal MVT with xing for the same 1,056 V3 LOD1 buildings. See E028.
+- [ ] Measure cold-view request bytes and decode time for a fixed camera in the xing and D hierarchies.
 - [x] Review the wider Sapporo addition and linked route.
 - [ ] Review Muroran tour terrain clearance through continuous playback. Exact City Hall roof contact still needs data above z22.
 
@@ -47,4 +48,4 @@ Updated: 2026-12-04
 - [ ] Test viewport-based tile delivery before a full-city build.
 - [ ] Consider publishing the LinkedIn draft after review.
 - [ ] Enable GitHub integration **Pull requests: write** after the owner changes access.
-- [x] Inspect the xing Chuo LOD1 manifest and three Odori-intersecting B3DM payloads. Keep this preliminary result separate from the A/MVT comparison. See E028.
+- [x] Inspect the xing Chuo LOD1 manifest and three Odori-intersecting B3DM payloads. Keep this comparison separate from the A/MVT result. See E028.
