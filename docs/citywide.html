@@ -1,35 +1,40 @@
 <!doctype html>
-<html lang="ja">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>室蘭市全域 — MuroranTiles D</title>
+  <title>Muroran Citywide — MuroranTiles</title>
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.20.0/dist/maplibre-gl.css">
   <style>
     html, body, #map { width: 100%; height: 100%; margin: 0; }
     body { color: #f4f1e8; font: 13px/1.45 system-ui, sans-serif; }
-    #panel { position: absolute; z-index: 2; top: 12px; left: 12px; width: min(310px, calc(100vw - 24px));
+    #panel { position: absolute; z-index: 2; top: 12px; left: 12px; width: min(330px, calc(100vw - 24px));
       padding: 12px; border: 1px solid #2e4a8a80; border-radius: 12px; background: #101721eb;
       box-shadow: 0 8px 32px #0008; backdrop-filter: blur(12px); }
-    #panel.minimized { width: auto; padding: 7px 10px; }
-    .header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-    .brand { display: grid; gap: 1px; }
-    .brand strong { font-size: 15px; letter-spacing: .02em; }
-    .brand span { color: #91acd9; font-size: 10px; letter-spacing: .13em; text-transform: uppercase; }
+    #panel.minimized { width: min(330px, calc(100vw - 24px)); padding: 8px 10px; }
     button { border: 1px solid #ffffff2b; border-radius: 7px; background: #ffffff12; color: inherit;
       font: inherit; cursor: pointer; }
-    #toggle { min-width: 30px; padding: 3px 8px; }
-    #panel-content { margin-top: 9px; }
-    #panel.minimized #panel-content { display: none; }
-    h1 { margin: 0 0 4px; font-size: 18px; font-weight: 650; }
-    p { margin: 4px 0; color: #c6c9bd; }
-    #stats { margin-top: 10px; padding-top: 9px; border-top: 1px solid #ffffff24;
-      color: #b8cefa; white-space: pre-wrap; font-variant-numeric: tabular-nums; }
-    .note { margin-top: 7px; color: #aeb8ad; font-size: 11px; }
-    .credit { position: absolute; z-index: 1; left: 12px; bottom: 24px; color: #d9dfd8;
-      text-shadow: 0 1px 4px #000; font-size: 11px; pointer-events: none; }
+    #panel-head { display: flex; align-items: center; gap: 8px; }
+    #toggle { padding: 1px 6px; border: 0; background: transparent; color: #91acd9; }
+    #stats { flex: 1; min-width: 0; color: #c7d6f2; font-size: 12px; font-variant-numeric: tabular-nums; }
+    #panel.minimized #tour-control { display: none; }
+    #tour-control { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center;
+      gap: 6px; margin-top: 10px; padding-top: 9px; border-top: 1px solid #ffffff24; }
+    #tour-scenario { grid-column: 1 / -1; width: 100%; padding: 7px 9px; border: 1px solid #ffffff2b;
+      border-radius: 7px; background: #172235; color: inherit; font: inherit; }
+    #tour-play, #tour-speed, #route-toggle { min-width: 0; padding: 7px 4px; white-space: nowrap; }
+    #tour-play { border-color: #91acd980; color: #edf3ff; background: #2e4a8a99; font-weight: 650; }
+    #tour-play:hover { background: #3d61ad; }
+    #tour-speed, #route-toggle { color: #c7d6f2; }
+    #route-toggle[aria-pressed="true"] { color: #fff; border-color: #74d7ff; background: #176083a8; }
+    #tour-state { grid-column: 1 / -1; min-width: 0; color: #c7d6f2; font-size: 11px; }
+    #tour-progress { display: block; width: 100%; height: 16px; margin-top: 2px; accent-color: #91acd9; cursor: ew-resize; }
     #map .maplibregl-ctrl-attrib { max-width: min(600px, 75vw); }
-    @media (max-width: 520px) { #panel { top: 8px; left: 8px; width: min(280px, calc(100vw - 16px)); } }
+    @media (max-width: 520px) {
+      #panel { top: 8px; left: 8px; width: min(320px, calc(100vw - 16px)); }
+      #tour-control { gap: 4px; }
+      #tour-play, #tour-speed, #route-toggle { padding: 7px 6px; font-size: 11px; }
+    }
   </style>
   <script type="importmap">
   {
@@ -43,21 +48,25 @@
   </script>
 </head>
 <body>
-  <section id="panel" aria-label="MuroranTiles information">
-    <div class="header">
-      <div class="brand"><strong>MuroranTiles</strong><span>D · DRACO GLB / PMTILES</span></div>
-      <button id="toggle" type="button" aria-expanded="true" aria-label="情報パネルを最小化">−</button>
+  <section id="panel" aria-label="MuroranTiles map controls">
+    <div id="panel-head">
+      <div id="stats">Loading tiles…</div>
+      <button id="toggle" type="button" aria-expanded="true" aria-label="Collapse tour controls">⌃</button>
     </div>
-    <div id="panel-content">
-      <h1>室蘭市全域の3D建物</h1>
-      <p>PLATEAUのLOD1建物55,906棟を、XYZタイルのDraco圧縮GLBとしてPMTilesに収録。</p>
-      <p>MapLibre GL JSとStarsのbvmapを使った、専用3Dタイルサーバー不要の配信提案です。</p>
-      <div id="stats">タイルを読み込み中…</div>
-      <div class="note">地図の位置・ズーム・俯角・方位はURLの #map に保存されます。共有して表示位置を伝えられます。</div>
-      <div class="note">z13から建物が現れ、z13.8で全表示。データz13〜16を表示z13〜22で試験中です。GLBに建物IDや個別属性は含みません。</div>
+    <div id="tour-control" aria-label="Muroran camera tour">
+      <button id="tour-play" type="button" aria-label="Play the Muroran tour">▶ Play</button>
+      <button id="tour-speed" type="button" aria-label="Change playback speed">1×</button>
+      <button id="route-toggle" type="button" aria-pressed="false" aria-label="Show the camera path">Path</button>
+      <select id="tour-scenario" aria-label="Tour route">
+        <option value="scenic">Muroran landmarks</option>
+        <option value="rail">Muroran Main Line</option>
+        <option value="cityhall">City Hall rooftop jump</option>
+      </select>
+      <div id="tour-state" aria-live="polite">Steelworks · Tsukiji · Muroran Station · Cape Chikyu
+        <input id="tour-progress" type="range" min="0" max="1000" step="1" value="0" aria-label="Tour position">
+      </div>
     </div>
   </section>
-  <div class="credit">出典：国土交通省 PLATEAU 室蘭市（2022年度）</div>
   <div id="map"></div>
   <script src="https://unpkg.com/pmtiles@3.2.0/dist/pmtiles.js"></script>
   <script type="module">
@@ -66,37 +75,544 @@
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
+    const sapporo = new URLSearchParams(location.search).get('city') === 'sapporo';
+    const archiveStem = sapporo ? './sapporo-sample/sapporo-wide' : './muroran-citywide';
+    const attribution = sapporo
+      ? 'Source: MLIT PLATEAU, Sapporo City (FY2020). Converted to Draco GLB tiles.'
+      : 'Source: MLIT PLATEAU, Muroran City (FY2022)';
+
     const stats = document.getElementById('stats');
     const panel = document.getElementById('panel');
     const toggle = document.getElementById('toggle');
+    if (sapporo) document.title = 'Sapporo Murorantiles';
     toggle.addEventListener('click', () => {
       const hidden = panel.classList.toggle('minimized');
-      toggle.textContent = hidden ? '+' : '−';
+      toggle.textContent = hidden ? '⌄' : '⌃';
       toggle.setAttribute('aria-expanded', String(!hidden));
+      toggle.setAttribute('aria-label', hidden ? 'Show tour controls' : 'Hide tour controls');
     });
     window.addEventListener('error', event => {
-      stats.textContent = '読み込みエラー: ' + (event.message || 'JavaScript error');
+      stats.textContent = 'Load error: ' + (event.message || 'JavaScript error');
     });
     window.addEventListener('unhandledrejection', event => {
-      stats.textContent = '読み込みエラー: ' + (event.reason?.message || String(event.reason));
+      stats.textContent = 'Load error: ' + (event.reason?.message || String(event.reason));
     });
 
     const map = new maplibregl.Map({
       container: 'map',
       style: 'https://stars.optgeo.org/style/bvmap-koicha-nightsky',
-      center: [140.99, 42.36],
-      zoom: 13,
-      pitch: 48,
-      bearing: -18,
+      center: sapporo ? [141.350, 43.055] : [141.00443, 42.34316],
+      zoom: sapporo ? 15.5 : 14.03,
+      pitch: sapporo ? 55 : 48,
+      bearing: sapporo ? -20 : -18,
       minZoom: 7,
       maxZoom: 22,
       maxPitch: 75,
+      attributionControl: { compact: true, customAttribution: attribution },
       hash: 'map',
       canvasContextAttributes: { antialias: true }
     });
     map.addControl(new maplibregl.NavigationControl(), 'top-right');
 
-    const archive = new pmtiles.PMTiles(new URL('./muroran-citywide.pmtiles', location.href).href);
+    const tourButton = document.getElementById('tour-play');
+    const tourSpeedButton = document.getElementById('tour-speed');
+    const routeButton = document.getElementById('route-toggle');
+    const scenarioSelect = document.getElementById('tour-scenario');
+    scenarioSelect.disabled = true;
+    const tourState = document.getElementById('tour-state');
+    const tourProgress = document.getElementById('tour-progress');
+    if (sapporo) {
+      document.getElementById('tour-control').setAttribute('aria-label', 'Sapporo camera tour');
+      scenarioSelect.hidden = true;
+      tourButton.setAttribute('aria-label', 'Play the Sapporo tour');
+      tourState.firstChild.textContent = 'Odori Park · West to east';
+    }
+    const cityHallRoof = { center: [140.9737643, 42.3152062], elevation: 17.882 };
+    const cityHallPlaza = [140.97385, 42.31458];
+    let cityHallPlazaElevation;
+    const scenicCameraPlan = [
+      { name: 'Look over the steelworks', center: [140.992, 42.333], zoom: 15.8, pitch: 50 },
+      { name: 'Follow the waterfront to Tsukiji', center: [140.979, 42.331], zoom: 16.1, pitch: 52 },
+      { name: 'Sweep past Tsukiji', center: [140.9687, 42.3308], zoom: 16.2, pitch: 54 },
+      { name: 'Pass below Mount Sokuryo', center: [140.961, 42.317], zoom: 16.2, pitch: 49 },
+      { name: 'Cross the civic district', center: [140.9738, 42.3152], zoom: 16.4, pitch: 55 },
+      { name: 'Glide past Muroran Station', center: [140.9764, 42.3178], zoom: 16.6, pitch: 56 },
+      { name: 'Follow the street grid east', center: [140.985, 42.320], zoom: 16.3, pitch: 53 },
+      { name: 'Sweep through the hillside district', center: [140.994, 42.319], zoom: 16.4, pitch: 51 },
+      { name: 'Look toward Cape Chikyu', center: [140.996, 42.307], zoom: 15.9, pitch: 49 }
+    ];
+    // Stay on the surveyed park axis. Height and view change independently.
+    const sapporoShots = [
+      { name: 'Descend into Odori Park', clearance: 72, pitch: 64, pan: 0 },
+      { name: 'Drop to the park', clearance: 33, pitch: 72, pan: -2 },
+      { name: 'Glide past the gardens', clearance: 28, pitch: 74, pan: -5 },
+      { name: 'Skim the city blocks', clearance: 28, pitch: 73, pan: 5 },
+      { name: 'Rise toward the TV tower', clearance: 53, pitch: 69, pan: 0 },
+      { name: 'Reveal the skyline', clearance: 145, pitch: 64, pan: 0 }
+    ];
+    const sapporoCameraPlan = sapporoShots.map((shot, i) => {
+      const t = i / (sapporoShots.length - 1);
+      return { ...shot, center: [THREE.MathUtils.lerp(141.338, 141.355, t),
+                                THREE.MathUtils.lerp(43.05884, 43.06096, t)] };
+    });
+    let cameraPlan = sapporo ? sapporoCameraPlan : scenicCameraPlan;
+    let currentScenario = sapporo ? 'sapporo' : 'scenic';
+    let tourRun = 0;
+    let tourPlaying = false;
+    let tourSpeed = 1;
+    let tourPosition = 0;
+
+    function stopTour(message = 'Stopped') {
+      if (!tourPlaying) return;
+      tourPlaying = false;
+      tourRun++;
+      map.stop();
+      tourButton.textContent = '▶ Replay';
+      tourButton.setAttribute('aria-label', 'Replay the tour');
+      tourState.firstChild.textContent = message;
+    }
+
+    tourSpeedButton.addEventListener('click', () => {
+      const speeds = [0.5, 1, 2, 4];
+      tourSpeed = speeds[(speeds.indexOf(tourSpeed) + 1) % speeds.length];
+      tourSpeedButton.textContent = tourSpeed + '×';
+      tourSpeedButton.setAttribute('aria-label', 'Playback speed ' + tourSpeed + '×');
+    });
+    tourProgress.addEventListener('input', () => {
+      if (tourPlaying) stopTour('Scrubbing');
+      clearCameraTrace();
+      tourPosition = Number(tourProgress.value) / Number(tourProgress.max);
+      if (currentScenario === 'cityhall') setCityHallProgress(tourPosition);
+      else setRouteProgress(tourPosition);
+    });
+    scenarioSelect.addEventListener('change', async () => {
+      const scenario = scenarioSelect.value;
+      stopTour('Route changed');
+      scenarioSelect.disabled = tourButton.disabled = tourProgress.disabled = true;
+      try {
+        if (scenario === 'rail') await loadRailScenario();
+        else if (scenario === 'cityhall') await loadCityHallScenario();
+        else {
+          replaceCameraPlan(scenicCameraPlan, 'scenic');
+          const first = scenicCameraPlan[0];
+          map.jumpTo({ center: first.center, zoom: first.zoom, pitch: first.pitch, bearing: 0 });
+        }
+      } catch (error) {
+        scenarioSelect.value = 'scenic';
+        replaceCameraPlan(scenicCameraPlan, 'scenic');
+        tourState.firstChild.textContent = 'Could not load the tour: ' + error.message;
+      } finally {
+        scenarioSelect.disabled = tourButton.disabled = tourProgress.disabled = false;
+      }
+    });
+
+    function waitForMapIdle() {
+      return new Promise((resolve, reject) => {
+        const onIdle = () => {
+          clearTimeout(timeout);
+          resolve();
+        };
+        const timeout = setTimeout(() => {
+          map.off('idle', onIdle);
+          reject(new Error('Map tiles took too long'));
+        }, 12000);
+        map.once('idle', onIdle);
+      });
+    }
+
+    function replaceCameraPlan(plan, scenario) {
+      if (tourPlaying) stopTour('Route changed');
+      cameraPlan = plan;
+      currentScenario = scenario;
+      cameraPath = undefined;
+      clearCameraTrace();
+      tourPosition = 0;
+      tourProgress.max = 1000;
+      tourProgress.value = 0;
+      tourState.firstChild.textContent = scenario === 'rail' ? 'Muroran Main Line · Track route' :
+        scenario === 'cityhall' ? 'Roof 17.9 m · plaza ' + (cityHallPlazaElevation?.toFixed(1) || '…') + ' m' :
+          'Steelworks · Tsukiji · Muroran Station · Cape Chikyu';
+      routeButton.disabled = false;
+      map.triggerRepaint();
+    }
+
+    routeButton.addEventListener('click', () => {
+      const visible = routeButton.getAttribute('aria-pressed') !== 'true';
+      routeButton.setAttribute('aria-pressed', String(visible));
+      routeButton.setAttribute('aria-label', visible ? 'Hide the camera path' : 'Show the camera path');
+      if (routeGroup) routeGroup.visible = visible;
+      map.triggerRepaint();
+    });
+
+    async function playTour() {
+      if (tourPlaying) return stopTour();
+      if (currentScenario === 'cityhall') return playCityHallSequence();
+      if (tourPosition >= 1) tourPosition = 0;
+      const run = ++tourRun;
+      tourPlaying = true;
+      tourButton.textContent = '■ Stop';
+      tourButton.setAttribute('aria-label', 'Stop the tour');
+      startCameraTrace();
+      if (!await animateTour(tourPosition, sapporo ? 85000 : 180000, run, setRouteProgress) || run !== tourRun) return;
+      tourPlaying = false;
+      tourPosition = 1;
+      tourProgress.value = 1000;
+      tourButton.textContent = '↻ Replay';
+      tourButton.setAttribute('aria-label', 'Replay the tour');
+      tourState.firstChild.textContent = 'Tour complete';
+    }
+
+    function getCameraPath() {
+      if (cameraPath) return cameraPath;
+      const anchor = maplibregl.MercatorCoordinate.fromLngLat(cameraPlan[0].center, 0);
+      const anchorScale = anchor.meterInMercatorCoordinateUnits();
+      const controls = cameraPlan.map(shot => {
+        const point = maplibregl.MercatorCoordinate.fromLngLat(shot.center, 0);
+        return new THREE.Vector3((point.x - anchor.x) / anchorScale, 0, (point.y - anchor.y) / anchorScale);
+      });
+      const curve = sapporo ? new THREE.LineCurve3(controls[0], controls.at(-1))
+        : new THREE.CatmullRomCurve3(controls, false, 'centripetal');
+      const stopDistances = [0];
+      const arcSamples = [{ distance: 0, point: curve.getPoint(0) }];
+      let totalLength = 0;
+      for (let i = 0; i < cameraPlan.length - 1; i++) {
+        let previous = curve.getPoint(i / (cameraPlan.length - 1));
+        for (let sample = 1; sample <= 32; sample++) {
+          const point = curve.getPoint((i + sample / 32) / (cameraPlan.length - 1));
+          const stepLength = point.distanceTo(previous);
+          totalLength += stepLength;
+          arcSamples.push({ distance: totalLength, point });
+          previous = point;
+        }
+        stopDistances.push(totalLength);
+      }
+      cameraPath = {
+        anchor,
+        anchorScale,
+        arcSamples,
+        totalLength,
+        stopProgress: stopDistances.map(distance => distance / totalLength)
+      };
+      return cameraPath;
+    }
+
+    async function loadRailScenario() {
+      if (tourPlaying) stopTour('Route changed');
+      map.setMaxZoom(22);
+      tourState.firstChild.textContent = 'Loading the Muroran Main Line…';
+      map.jumpTo({ center: [140.986, 42.322], zoom: 14.03, pitch: 0, bearing: 0 });
+      await waitForMapIdle();
+      const route = extractRailRoute();
+      const plan = makeRailCameraPlan(route);
+      replaceCameraPlan(plan, 'rail');
+      setRouteProgress(0);
+    }
+
+    async function loadCityHallScenario() {
+      map.setMaxZoom(22);
+      map.jumpTo({ center: cityHallRoof.center, zoom: 18, pitch: 0, bearing: 0 });
+      await waitForMapIdle();
+      cityHallPlazaElevation = map.queryTerrainElevation(cityHallPlaza, { exaggerated: false });
+      if (!Number.isFinite(cityHallPlazaElevation)) throw new Error('Could not read plaza elevation');
+      const plan = [
+        { name: 'Approach City Hall', center: [140.9737643, 42.31568], zoom: 17.5, pitch: 55 },
+        { name: 'City Hall roof', center: cityHallRoof.center, zoom: 18, pitch: 68 },
+        { name: 'Jump to the plaza', center: cityHallPlaza, zoom: 18, pitch: 50 }
+      ];
+      replaceCameraPlan(plan, 'cityhall');
+      tourState.firstChild.textContent = 'Roof 17.9 m · plaza ' + cityHallPlazaElevation.toFixed(1) + ' m';
+      map.jumpTo({ center: plan[0].center, zoom: plan[0].zoom, pitch: plan[0].pitch, bearing: 180 });
+    }
+
+    async function playCityHallSequence() {
+      if (tourPosition >= 1) tourPosition = 0;
+      const run = ++tourRun;
+      map.setMaxZoom(22);
+      tourPlaying = true;
+      tourButton.textContent = '■ Stop';
+      tourButton.setAttribute('aria-label', 'Stop the scene');
+      startCameraTrace();
+      if (!await animateTour(tourPosition, 9500, run, setCityHallProgress) || run !== tourRun) return;
+      tourPlaying = false;
+      tourPosition = 1;
+      tourProgress.value = 1000;
+      tourButton.textContent = '↻ Replay';
+      tourButton.setAttribute('aria-label', 'Replay the scene');
+      tourState.firstChild.textContent = 'Plaza reached';
+    }
+
+    function cityHallEyes() {
+      return [
+        { center: [140.9737643, 42.31568], altitude: cityHallRoof.elevation + 35, bearing: 180, pitch: 52 },
+        { center: cityHallRoof.center, altitude: cityHallRoof.elevation + 2, bearing: 180, pitch: 0 },
+        { center: cityHallPlaza, altitude: cityHallPlazaElevation + 2, bearing: 180, pitch: 18 }
+      ];
+    }
+
+    function setCityHallProgress(progress) {
+      const eyes = cityHallEyes();
+      const segment = progress <= 0.5 ? 0 : 1;
+      const t = progress <= 0.5 ? progress * 2 : (progress - 0.5) * 2;
+      const from = eyes[segment], to = eyes[segment + 1];
+      const eased = t * t * (3 - 2 * t);
+      const fromPoint = maplibregl.MercatorCoordinate.fromLngLat(from.center, 0);
+      const toPoint = maplibregl.MercatorCoordinate.fromLngLat(to.center, 0);
+      const center = new maplibregl.MercatorCoordinate(
+        THREE.MathUtils.lerp(fromPoint.x, toPoint.x, eased),
+        THREE.MathUtils.lerp(fromPoint.y, toPoint.y, eased), 0
+      ).toLngLat();
+      const altitude = THREE.MathUtils.lerp(from.altitude, to.altitude, eased) + (segment ? 16 * 4 * t * (1 - t) : 0);
+      const bearing = from.bearing + ((((to.bearing - from.bearing + 540) % 360) - 180) * eased);
+      const pitch = THREE.MathUtils.lerp(from.pitch, to.pitch, eased);
+      map.jumpTo(map.calculateCameraOptionsFromCameraLngLatAltRotation(center, altitude, bearing, pitch));
+      if (tourPlaying) recordCameraEye({ center, altitude, bearing, pitch });
+      tourPosition = progress;
+      tourProgress.value = Math.round(progress * Number(tourProgress.max));
+      tourState.firstChild.textContent = progress < 0.5 ? 'Roof approach · ' + Math.round(progress * 200) + '%' : 'Plaza jump · ' + Math.round((progress - 0.5) * 200) + '%';
+    }
+
+    function railStateKind(state) {
+      if (/トンネル|地下/.test(state)) return 'tunnel';
+      if (/橋|高架|跨線/.test(state)) return 'bridge';
+      return state === '通常部' || state === '地上' ? 'surface' : 'unknown';
+    }
+
+    function extractRailRoute() {
+      const features = map.querySourceFeatures('bvmap', { sourceLayer: 'RailCL' })
+        .filter(feature => feature.properties?.vt_rtcode === 'JR');
+      const parts = [];
+      const seen = new Set();
+      for (const feature of features) {
+        const geometry = feature.geometry;
+        const lines = geometry.type === 'LineString' ? [geometry.coordinates] : geometry.coordinates;
+        for (const coordinates of lines) {
+          if (!coordinates || coordinates.length < 2) continue;
+          const forward = coordinates.map(point => point.map(value => Number(value.toFixed(7))).join(',')).join(';');
+          const reverse = coordinates.slice().reverse().map(point => point.map(value => Number(value.toFixed(7))).join(',')).join(';');
+          const key = forward < reverse ? forward : reverse;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          parts.push({ coordinates, state: String(feature.properties?.vt_railstate || '') });
+        }
+      }
+        if (!parts.length) throw new Error('No JR track in the loaded tiles');
+
+      const referenceLatitude = 42.32 * Math.PI / 180;
+      const nodeKey = ([longitude, latitude]) => [
+        Math.round(longitude * 111320 * Math.cos(referenceLatitude)),
+        Math.round(latitude * 110574)
+      ].join(':');
+      const adjacency = new Map();
+      parts.forEach((part, index) => {
+        for (const point of [part.coordinates[0], part.coordinates.at(-1)]) {
+          const key = nodeKey(point);
+          if (!adjacency.has(key)) adjacency.set(key, []);
+          adjacency.get(key).push(index);
+        }
+      });
+
+      const visited = new Set();
+      const candidates = [];
+      for (let start = 0; start < parts.length; start++) {
+        if (visited.has(start)) continue;
+        const stack = [start], indexes = [];
+        visited.add(start);
+        while (stack.length) {
+          const index = stack.pop();
+          indexes.push(index);
+          for (const point of [parts[index].coordinates[0], parts[index].coordinates.at(-1)]) {
+            for (const next of adjacency.get(nodeKey(point)) || []) {
+              if (!visited.has(next)) { visited.add(next); stack.push(next); }
+            }
+          }
+        }
+        const memberSet = new Set(indexes);
+        const nodes = [...adjacency].filter(([, edges]) => edges.some(index => memberSet.has(index)));
+        const degrees = nodes.map(([, edges]) => edges.filter(index => memberSet.has(index)).length);
+        const leaves = nodes.filter(([, edges]) => edges.filter(index => memberSet.has(index)).length === 1).map(([key]) => key);
+        if (leaves.length !== 2 || degrees.some(degree => degree > 2)) continue;
+        const length = indexes.reduce((sum, index) => sum + lineLengthMeters(parts[index].coordinates), 0);
+        if (length < 1000) continue;
+        candidates.push({ indexes, leaves, length, states: new Set(indexes.map(index => parts[index].state)) });
+      }
+      const eligible = candidates.filter(candidate => [...candidate.states].some(state =>
+        ['tunnel', 'bridge'].includes(railStateKind(state))));
+      const selected = (eligible.length ? eligible : candidates).sort((a, b) => b.length - a.length)[0];
+      if (!selected) throw new Error('Could not find a connected JR track longer than 1 km');
+
+      let current = selected.leaves.sort((a, b) => Number(b.split(':')[0]) - Number(a.split(':')[0]))[0];
+      const used = new Set();
+      const ordered = [];
+      while (used.size < selected.indexes.length) {
+        const nextIndex = (adjacency.get(current) || []).find(index => selected.indexes.includes(index) && !used.has(index));
+        if (nextIndex === undefined) throw new Error('Could not join the JR track segments');
+        used.add(nextIndex);
+        const part = parts[nextIndex];
+        const coordinates = nodeKey(part.coordinates[0]) === current ? part.coordinates : part.coordinates.slice().reverse();
+        ordered.push({ coordinates, state: part.state, track: part.track });
+        current = nodeKey(coordinates.at(-1));
+      }
+      return ordered;
+    }
+
+    function lineLengthMeters(coordinates) {
+      let length = 0;
+      const radians = Math.PI / 180;
+      for (let i = 1; i < coordinates.length; i++) {
+        const [lon1, lat1] = coordinates[i - 1];
+        const [lon2, lat2] = coordinates[i];
+        const phi1 = lat1 * radians, phi2 = lat2 * radians;
+        const dphi = phi2 - phi1, dlambda = (lon2 - lon1) * radians;
+        const a = Math.sin(dphi / 2) ** 2 + Math.cos(phi1) * Math.cos(phi2) * Math.sin(dlambda / 2) ** 2;
+        length += 12742000 * Math.asin(Math.sqrt(a));
+      }
+      return length;
+    }
+
+    function makeRailCameraPlan(parts) {
+      const vertices = [];
+      const aerialSpans = [];
+      let distance = 0;
+      let previous;
+      const approach = 130;
+      for (const part of parts) {
+        const kind = railStateKind(part.state);
+        const start = distance;
+        for (const point of part.coordinates) {
+          const step = previous ? lineLengthMeters([previous, point]) : 0;
+          if (previous && step < 0.01) continue;
+          distance += step;
+          vertices.push({ distance, coordinate: point });
+          previous = point;
+        }
+        if (kind !== 'surface') aerialSpans.push({ start, end: distance, kind });
+      }
+      if (vertices.length < 2) throw new Error('Not enough JR track points');
+      const targets = vertices.map(vertex => vertex.distance);
+      for (const span of aerialSpans) {
+        targets.push(span.start, span.end, Math.max(0, span.start - approach), Math.min(distance, span.end + approach));
+      }
+      const distances = [...new Set(targets)].sort((a, b) => a - b);
+      return distances.map(target => {
+        const right = Math.max(1, vertices.findIndex(vertex => vertex.distance >= target));
+        const left = vertices[right - 1], next = vertices[right];
+        const fraction = (target - left.distance) / (next.distance - left.distance);
+        const center = [0, 1].map(axis => THREE.MathUtils.lerp(left.coordinate[axis], next.coordinate[axis], fraction));
+        let clearance = 10;
+        let pitch = 73;
+        let label = 'Track';
+        for (const { start, end, kind } of aerialSpans) {
+          const gap = Math.max(start - target, target - end, 0);
+          const weight = 1 - THREE.MathUtils.smoothstep(gap, 0, approach);
+          clearance = Math.max(clearance, THREE.MathUtils.lerp(10, kind === 'bridge' ? 45 : 65, weight));
+          pitch = Math.min(pitch, THREE.MathUtils.lerp(73, 54, weight));
+          if (gap === 0) label = kind === 'tunnel' ? 'Above tunnel' : kind === 'bridge' ? 'Above bridge' : 'Aerial';
+        }
+        return { name: `Muroran Main Line · ${label} · ${(target / 1000).toFixed(1)} km`, center, clearance, pitch };
+      });
+    }
+
+    function cameraValue(property, segment, fraction) {
+      const p0 = cameraPlan[Math.max(0, segment - 1)][property];
+      const p1 = cameraPlan[segment][property];
+      const p2 = cameraPlan[segment + 1][property];
+      const p3 = cameraPlan[Math.min(cameraPlan.length - 1, segment + 2)][property];
+      const t2 = fraction * fraction;
+      const t3 = t2 * fraction;
+      const value = 0.5 * ((2 * p1) + (-p0 + p2) * fraction + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+      return THREE.MathUtils.clamp(value, Math.min(p1, p2), Math.max(p1, p2));
+    }
+
+    function pathLngLat(path, progress) {
+      const distance = THREE.MathUtils.clamp(progress, 0, 1) * path.totalLength;
+      let low = 0, high = path.arcSamples.length - 1;
+      while (low + 1 < high) {
+        const middle = (low + high) >> 1;
+        if (path.arcSamples[middle].distance < distance) low = middle;
+        else high = middle;
+      }
+      const first = path.arcSamples[low], second = path.arcSamples[high];
+      const fraction = second.distance === first.distance ? 0 : (distance - first.distance) / (second.distance - first.distance);
+      const point = first.point.clone().lerp(second.point, fraction);
+      return new maplibregl.MercatorCoordinate(path.anchor.x + point.x * path.anchorScale,
+        path.anchor.y + point.z * path.anchorScale, 0).toLngLat();
+    }
+
+    function pathBearing(path, progress, direction) {
+      const lookAhead = Math.min(0.008, 50 / path.totalLength);
+      const atEnd = direction > 0 ? progress >= 1 : progress <= 0;
+      const firstProgress = atEnd ? THREE.MathUtils.clamp(progress - direction * lookAhead, 0, 1) : progress;
+      const secondProgress = atEnd ? progress : THREE.MathUtils.clamp(progress + direction * lookAhead, 0, 1);
+      const { lng: lon1, lat: lat1 } = pathLngLat(path, firstProgress);
+      const { lng: lon2, lat: lat2 } = pathLngLat(path, secondProgress);
+      const toRadians = Math.PI / 180;
+      const deltaLon = (lon2 - lon1) * toRadians;
+      const firstLat = lat1 * toRadians;
+      const secondLat = lat2 * toRadians;
+      let bearing = (Math.atan2(Math.sin(deltaLon) * Math.cos(secondLat),
+        Math.cos(firstLat) * Math.sin(secondLat) - Math.sin(firstLat) * Math.cos(secondLat) * Math.cos(deltaLon)) * 180 / Math.PI + 360) % 360;
+      bearing += 360 * Math.round((map.getBearing() - bearing) / 360);
+      return bearing;
+    }
+
+    function routeSegmentAt(path, progress) {
+      let segment = 0;
+      while (segment < path.stopProgress.length - 2 && progress > path.stopProgress[segment + 1]) segment++;
+      const start = path.stopProgress[segment], end = path.stopProgress[segment + 1];
+      return { segment, fraction: end === start ? 0 : THREE.MathUtils.clamp((progress - start) / (end - start), 0, 1) };
+    }
+
+    function setRouteProgress(progress) {
+      const path = getCameraPath();
+      const { segment, fraction } = routeSegmentAt(path, progress);
+      const point = pathLngLat(path, progress);
+      const pitch = cameraValue('pitch', segment, fraction);
+      const bearing = pathBearing(path, progress, 1) + (sapporo ? cameraValue('pan', segment, fraction) : 0);
+      const options = currentScenario === 'rail' || currentScenario === 'sapporo'
+        ? jumpToEye(point, cameraValue('clearance', segment, fraction), bearing, pitch)
+        : jumpToWithTerrainClearance({ center: point, zoom: cameraValue('zoom', segment, fraction), pitch, bearing });
+      if (tourPlaying) recordCameraEye(options);
+      tourPosition = progress;
+      tourProgress.value = Math.round(progress * Number(tourProgress.max));
+      const stop = cameraPlan[segment + (fraction >= 0.5 ? 1 : 0)];
+      tourState.firstChild.textContent = Math.round(progress * 100) + '% · ' + stop.name;
+    }
+
+    function jumpToEye(point, clearance, bearing, pitch) {
+      const ground = map.queryTerrainElevation(point, { exaggerated: false });
+      if (Number.isFinite(ground)) {
+        const altitude = ground + clearance;
+        const options = map.calculateCameraOptionsFromCameraLngLatAltRotation(point, altitude, bearing, pitch);
+        if (Number.isFinite(options.zoom) && options.zoom <= map.getMaxZoom()) {
+          map.jumpTo(options);
+          return { center: point, altitude };
+        }
+      }
+      return jumpToWithTerrainClearance({ center: point, zoom: 16, pitch: 48, bearing });
+    }
+
+    function animateTour(progress, duration, run, applyProgress) {
+      return new Promise(resolve => {
+        let previous = performance.now();
+        const step = now => {
+          if (run !== tourRun) return resolve(false);
+          progress = Math.min(1, progress + Math.max(0, now - previous) * tourSpeed / duration);
+          previous = now;
+          applyProgress(progress);
+          if (progress < 1) requestAnimationFrame(step);
+          else resolve(true);
+        };
+        requestAnimationFrame(step);
+      });
+    }
+
+    tourButton.addEventListener('click', playTour);
+    const mapInput = map.getCanvasContainer();
+    for (const type of ['pointerdown', 'wheel', 'keydown']) {
+      mapInput.addEventListener(type, () => stopTour('Stopped by map input'), { capture: true, passive: true });
+    }
+
+    const archive = new pmtiles.PMTiles(new URL(archiveStem + '.pmtiles', location.href).href);
     function formatBytes(value) {
       const units = ['B', 'KiB', 'MiB', 'GiB'];
       let size = value;
@@ -119,9 +635,16 @@
     const groups = [];
     let renderer;
     let mapLayer;
+    let routeGroup;
+    let routeTracePosition;
+    let routePitchAdjustment = 0;
+    let routeGroundFallback = 0;
+    let cameraPath;
     let firstSymbol;
     let tileManifest;
     let shownLevel = -1;
+    let shownStats = '';
+    let requestedLevel;
     let loadToken = 0;
 
     function multiply4(a, b) {
@@ -193,6 +716,16 @@
           );
           group.matrixWorldNeedsUpdate = true;
         }
+        if (routeGroup) {
+          const scale = routeGroup.tileScale / anchorScale;
+          routeGroup.matrix.set(
+            scale, 0, 0, (routeGroup.tileOrigin.x - anchor.x) / anchorScale,
+            0, 0, scale, (routeGroup.tileOrigin.y - anchor.y) / anchorScale,
+            0, scale, 0, (routeGroup.tileOrigin.z - anchor.z) / anchorScale,
+            0, 0, 0, 1
+          );
+          routeGroup.matrixWorldNeedsUpdate = true;
+        }
         renderer.resetState();
         renderer.render(scene, this.camera);
       }
@@ -203,7 +736,7 @@
     function activeZoomLevel() {
       const zoom = map.getZoom();
       if (zoom < 13) return null;
-      return Math.min(16, Math.floor(zoom));
+      return sapporo ? 16 : Math.min(16, Math.floor(zoom));
     }
 
     function opacityForZoom() {
@@ -226,99 +759,237 @@
       map.triggerRepaint();
     }
 
+    function clearCameraTrace() {
+      if (!routeGroup) return;
+      scene.remove(routeGroup);
+      disposeScene(routeGroup);
+      routeGroup = undefined;
+      routeTracePosition = undefined;
+    }
+
+    function startCameraTrace() {
+      clearCameraTrace();
+      routePitchAdjustment = 0;
+      routeGroundFallback = map.queryTerrainElevation(map.getCenter(), { exaggerated: false }) || 0;
+      const origin = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter(), 0);
+      routeGroup = new THREE.Group();
+      routeGroup.tileOrigin = origin;
+      routeGroup.tileScale = origin.meterInMercatorCoordinateUnits();
+      routeGroup.matrixAutoUpdate = false;
+      routeGroup.visible = routeButton.getAttribute('aria-pressed') === 'true';
+      const geometry = new THREE.BufferGeometry();
+      const points = new Float32Array(12000 * 3);
+      geometry.setAttribute('position', new THREE.BufferAttribute(points, 3).setUsage(THREE.DynamicDrawUsage));
+      geometry.setDrawRange(0, 0);
+      const material = new THREE.LineBasicMaterial({ color: '#74d7ff', transparent: true, opacity: 0.95,
+        depthTest: true, depthWrite: false });
+      const line = new THREE.Line(geometry, material);
+      line.frustumCulled = false;
+      routeGroup.add(line);
+      routeGroup.traceLine = line;
+      routeGroup.traceCount = 0;
+      scene.add(routeGroup);
+      routeTracePosition = undefined;
+      map.triggerRepaint();
+    }
+
+    function recordCameraEye(options = {}) {
+      if (!routeGroup || routeGroup.traceCount >= 12000) return;
+      const eye = estimateCameraEye(options);
+      if (!eye) return;
+      const scale = routeGroup.tileScale;
+      const point = new THREE.Vector3((eye.x - routeGroup.tileOrigin.x) / scale,
+        (eye.z - routeGroup.tileOrigin.z) / scale, (eye.y - routeGroup.tileOrigin.y) / scale);
+      if (routeTracePosition && point.distanceToSquared(routeTracePosition) < 2.25) return;
+      const position = routeGroup.traceLine.geometry.attributes.position;
+      position.setXYZ(routeGroup.traceCount++, point.x, point.y, point.z);
+      position.needsUpdate = true;
+      routeGroup.traceLine.geometry.setDrawRange(0, routeGroup.traceCount);
+      routeTracePosition = point;
+      map.triggerRepaint();
+    }
+
+    function jumpToWithTerrainClearance(options) {
+      let pitch = Math.max(20, options.pitch - routePitchAdjustment);
+      const safeOptions = { ...options, pitch };
+      map.jumpTo(safeOptions);
+      const eye = estimateCameraEye(safeOptions);
+      const ground = eye && map.queryTerrainElevation(eye.toLngLat(), { exaggerated: false });
+      if (!Number.isFinite(ground)) {
+        routePitchAdjustment = Math.max(routePitchAdjustment, options.pitch - 22);
+        const fallbackOptions = { ...options, pitch: Math.max(22, options.pitch - routePitchAdjustment) };
+        map.jumpTo(fallbackOptions);
+        return fallbackOptions;
+      }
+      const clearance = eye.toAltitude() - ground;
+      if (clearance < 35) routePitchAdjustment = Math.min(options.pitch - 20, routePitchAdjustment + 2.5);
+      else routePitchAdjustment = Math.max(0, routePitchAdjustment - 0.35);
+      const adjustedOptions = { ...options, pitch: Math.max(20, options.pitch - routePitchAdjustment) };
+      if (adjustedOptions.pitch !== safeOptions.pitch) map.jumpTo(adjustedOptions);
+      return adjustedOptions;
+    }
+
+    function estimateCameraEye(options) {
+      const center = options.center || map.getCenter();
+      if (options.altitude !== undefined) return maplibregl.MercatorCoordinate.fromLngLat(center, options.altitude);
+      const ground = map.queryTerrainElevation(center, { exaggerated: false });
+      if (Number.isFinite(ground)) routeGroundFallback = ground;
+      const targetElevation = Number.isFinite(ground) ? ground : routeGroundFallback;
+      const pitch = (options.pitch ?? map.getPitch()) * Math.PI / 180;
+      const bearing = (options.bearing ?? map.getBearing()) * Math.PI / 180;
+      const zoom = options.zoom ?? map.getZoom();
+      const latitude = center.lat ?? center[1];
+      const groundResolution = Math.cos(latitude * Math.PI / 180) * 2 * Math.PI * 6378137 / (512 * 2 ** zoom);
+      const cameraDistance = map.getCanvas().clientHeight / (2 * Math.tan(0.6435011087932844 / 2)) * groundResolution;
+      const horizontal = cameraDistance * Math.sin(pitch);
+      const scale = maplibregl.MercatorCoordinate.fromLngLat(center, targetElevation).meterInMercatorCoordinateUnits();
+      const target = maplibregl.MercatorCoordinate.fromLngLat(center, targetElevation);
+      return new maplibregl.MercatorCoordinate(
+        target.x + horizontal * Math.sin(bearing) * scale,
+        target.y + horizontal * Math.cos(bearing) * scale,
+        target.z + cameraDistance * Math.cos(pitch) * scale
+      );
+    }
+
     async function showLevel(level) {
-      if (level === shownLevel) return;
+      if (level === requestedLevel) return;
+      if (level === shownLevel) {
+        if (requestedLevel !== undefined) {
+          ++loadToken;
+          requestedLevel = undefined;
+          stats.textContent = shownStats;
+        }
+        return;
+      }
       const token = ++loadToken;
-      clearGroups();
-      shownLevel = level;
+      requestedLevel = level;
       if (level === null) {
+        clearGroups();
+        shownLevel = null;
+        requestedLevel = undefined;
         if (map.getLayer(mapLayer.id)) map.removeLayer(mapLayer.id);
-        stats.textContent = 'Dの表示範囲外 · z13未満はbvmapの2D地図を表示';
+        stats.textContent = shownStats = 'Below z13 · 2D map by bvmap';
         return;
       }
       if (!map.getLayer(mapLayer.id)) map.addLayer(mapLayer, firstSymbol);
       const rows = tileManifest.D.tiles.filter(row => row.zxy[0] === level);
-      const levelStats = tileManifest.D.zoom_levels.find(row => row.zoom === level);
       if (!rows.length) {
-        stats.textContent = 'z' + level + 'のGLBタイルがありません';
+        stats.textContent = 'No GLB tiles at z' + level;
+        requestedLevel = undefined;
         return;
       }
-      stats.textContent = 'D · z' + level + ' / ' + rows.length + 'タイルを読み込み中…';
+      stats.textContent = 'z' + level + ' / ' + rows.length + ' tiles / Loading';
       const loader = new GLTFLoader();
       const draco = new DRACOLoader();
       draco.setDecoderPath('https://www.gstatic.com/draco/v1/decoders/');
       loader.setDRACOLoader(draco);
+      const nextGroups = [];
+      let committed = false;
       let transferred = 0;
       let decodeMs = 0;
-      const loadStarted = performance.now();
-      for (const row of rows) {
-        const [z, x, y] = row.zxy;
-        const tile = await archive.getZxy(z, x, y);
-        if (!tile || !tile.data) throw new Error('PMTiles tile not found: ' + z + '/' + x + '/' + y);
-        transferred += tile.data.byteLength;
-        const parseStarted = performance.now();
-        const gltf = await loader.parseAsync(tile.data, location.href);
-        decodeMs += performance.now() - parseStarted;
-        if (token !== loadToken) {
-          disposeScene(gltf.scene);
-          draco.dispose();
-          return;
-        }
-        gltf.scene.traverse(node => {
-          if (node.isMesh) node.material = new THREE.MeshStandardMaterial({
-          color: '#b9c7d8', metalness: 0.42, roughness: 0.34, side: THREE.DoubleSide,
-          opacity: opacityForZoom(), transparent: opacityForZoom() < 0.999,
-          depthWrite: opacityForZoom() >= 0.999
+      try {
+        for (const row of rows) {
+          const [z, x, y] = row.zxy;
+          const tile = await archive.getZxy(z, x, y);
+          if (token !== loadToken) return;
+          if (!tile || !tile.data) throw new Error('PMTiles tile not found: ' + z + '/' + x + '/' + y);
+          transferred += tile.data.byteLength;
+          const parseStarted = performance.now();
+          const gltf = await loader.parseAsync(tile.data, location.href);
+          decodeMs += performance.now() - parseStarted;
+          if (token !== loadToken) {
+            disposeScene(gltf.scene);
+            return;
+          }
+          gltf.scene.traverse(node => {
+            if (node.isMesh) node.material = new THREE.MeshStandardMaterial({
+              color: '#b9c7d8', metalness: 0.42, roughness: 0.34, side: THREE.DoubleSide,
+              opacity: opacityForZoom(), transparent: opacityForZoom() < 0.999,
+              depthWrite: opacityForZoom() >= 0.999
+            });
           });
-        });
-        const group = new THREE.Group();
-        const origin = maplibregl.MercatorCoordinate.fromLngLat(tileCenter(z, x, y), 0);
-        group.matrixAutoUpdate = false;
-        group.tileOrigin = origin;
-        group.tileScale = origin.meterInMercatorCoordinateUnits();
-        group.matrixWorldNeedsUpdate = true;
-        group.add(gltf.scene);
-        scene.add(group);
-        groups.push(group);
+          const group = new THREE.Group();
+          const origin = maplibregl.MercatorCoordinate.fromLngLat(tileCenter(z, x, y), 0);
+          group.matrixAutoUpdate = false;
+          group.tileOrigin = origin;
+          group.tileScale = origin.meterInMercatorCoordinateUnits();
+          group.matrixWorldNeedsUpdate = true;
+          group.add(gltf.scene);
+          nextGroups.push(group);
+        }
+        if (token !== loadToken) return;
+        clearGroups();
+        for (const group of nextGroups) {
+          scene.add(group);
+          groups.push(group);
+        }
+        committed = true;
+        shownLevel = level;
+        applyBuildingsOpacity();
+        map.triggerRepaint();
+        stats.textContent = shownStats = 'z' + level + ' / ' + rows.length + ' tiles / ' + formatBytes(transferred) +
+          ' / ' + (decodeMs / 1000).toFixed(3) + ' s';
+      } catch (error) {
+        if (token === loadToken) stats.textContent = 'Load error: ' + error.message;
+      } finally {
+        draco.dispose();
+        if (token === loadToken) requestedLevel = undefined;
+        if (!committed) for (const group of nextGroups) disposeScene(group);
       }
-      draco.dispose();
-      if (token !== loadToken) return;
-      applyBuildingsOpacity();
-      map.triggerRepaint();
-      const elapsed = (performance.now() - loadStarted) / 1000;
-      stats.textContent =
-        'D · LOD1 · z' + level + ' / ' + rows.length + 'タイル\n' +
-        '転送GLB ' + formatBytes(transferred) + ' · parse + Draco ' + (decodeMs / 1000).toFixed(3) + ' s\n' +
-        'レベル合計 ' + formatBytes(levelStats.tile_payload_bytes) + ' · 読込全体 ' + elapsed.toFixed(3) + ' s';
+    }
+
+    function applyCoastalStyle() {
+      // Dorayaki keeps WA fills beyond the basemap's cutoff and matches the sky to the water.
+      // https://github.com/dwg7/dorayaki/blob/d63dfcf9e0c6e24e55c7534c56492ef788944938/demo/src/main.ts#L382-L412
+      for (const layer of map.getStyle().layers) {
+        if (layer.type !== 'fill' || layer['source-layer'] !== 'WA') continue;
+        map.setLayerZoomRange(layer.id, layer.minzoom ?? 0, 24);
+        map.setPaintProperty(layer.id, 'fill-color', '#14304a');
+      }
+      map.setSky({
+        'sky-color': '#08101e',
+        'horizon-color': '#2a4060',
+        'fog-color': '#2a4060',
+        'sky-horizon-blend': 0.6,
+        'horizon-fog-blend': 0.5,
+        'fog-ground-blend': 0.9,
+        'atmosphere-blend': 0
+      });
     }
 
     map.on('load', async () => {
+      const attribution = map.getContainer().querySelector('.maplibregl-ctrl-attrib');
+      if (attribution instanceof HTMLDetailsElement) attribution.open = false;
       map.addSource('mapterhorn-dem', {
         type: 'raster-dem', url: 'https://stars.optgeo.org/mapterhorn-japan-bridge',
         tileSize: 512, encoding: 'terrarium'
       });
+      for (const id of ['bvmap-建築物0', 'bvmap-建築物1']) {
+        if (map.getLayer(id)) map.setPaintProperty(id, 'fill-color', '#4f5962');
+      }
+      for (const id of ['bvmap-建築物の外周線0', 'bvmap-建築物の外周線1']) {
+        if (map.getLayer(id)) map.setPaintProperty(id, 'line-color', '#66717a');
+      }
       map.setTerrain({ source: 'mapterhorn-dem', exaggeration: 1 });
+      applyCoastalStyle();
       firstSymbol = map.getStyle().layers.find(layer => layer.type === 'symbol')?.id;
       mapLayer = new MuroranBuildingsLayer();
-      tileManifest = await fetch('./muroran-citywide-data.json').then(response => {
-        if (!response.ok) throw new Error('タイル一覧の取得に失敗: ' + response.status);
+      tileManifest = await fetch(archiveStem + '-data.json').then(response => {
+        if (!response.ok) throw new Error('Tile index failed: ' + response.status);
         return response.json();
       });
-      const levelSummary = tileManifest.D.zoom_levels.filter(row => row.zoom >= 13).map(row =>
-        'z' + row.zoom + ': ' + row.tile_count + 'タイル / ' + formatBytes(row.tile_payload_bytes)
-      ).join(' · ');
-      stats.textContent = 'PMTiles ' + formatBytes(tileManifest.D.pmtiles_bytes) +
-        ' · ' + tileManifest.D.tile_count + 'タイル\n' + levelSummary;
+      stats.textContent = 'D / ' + tileManifest.D.tile_count + ' tiles / ' + formatBytes(tileManifest.D.pmtiles_bytes);
       map.on('zoomend', () => showLevel(activeZoomLevel()).catch(error => {
-        stats.textContent = '読み込みエラー: ' + error.message;
+        stats.textContent = 'Load error: ' + error.message;
       }));
       map.on('zoom', applyBuildingsOpacity);
+      scenarioSelect.disabled = false;
       showLevel(activeZoomLevel()).catch(error => {
-        stats.textContent = '読み込みエラー: ' + error.message;
+        stats.textContent = 'Load error: ' + error.message;
       });
     });
     map.on('error', event => {
-      if (event.error) stats.textContent = '地図エラー: ' + event.error.message;
+      if (event.error) stats.textContent = 'Map error: ' + event.error.message;
     });
   </script>
 </body>

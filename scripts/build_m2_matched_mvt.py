@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the matched-population MVT control with dimensions from LOD1 solids."""
+"""Build footprint MVT for comparison with the GLB tiles."""
 
 from __future__ import annotations
 
@@ -34,6 +34,10 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path, default=ROOT / "build/m2/matched-a")
     parser.add_argument("--bbox", nargs=4, type=float, default=build_m0.DEFAULT_BBOX)
     parser.add_argument("--zoom", type=int, default=build_m0.DEFAULT_ZOOM)
+    parser.add_argument("--match-m1-metrics", type=Path,
+                        help="match the buildings and solid elevations rendered at M1's highest zoom")
+    parser.add_argument("--minimal-properties", action="store_true",
+                        help="encode only height and base_z")
     args = parser.parse_args()
     if not args.input.exists() and args.input == ROOT / build_m0.SOURCE_RELATIVE:
         build_m0.download_source(args.input)
@@ -51,42 +55,74 @@ def main() -> None:
     if srs_names != [build_m0.EXPECTED_SRS]:
         raise SystemExit(f"Unexpected source srsName: {srs_names}")
     selected = {feature["properties"]["buildingID"]: feature for feature in m0["features"]}
+    m1_anchors = None
+    lod2_rejections = set()
+    lod_counts_expected = None
+    if args.match_m1_metrics:
+        m1 = json.loads(args.match_m1_metrics.read_text(encoding="utf-8"))
+        if (m1["input_sha256"], tuple(m1["bbox_wsen"]), m1["zoom"]) != (digest, bbox, args.zoom):
+            raise SystemExit("M1 metrics have a different input digest, bounding box, or highest zoom")
+        if m1["zoom_levels"] != [args.zoom]:
+            raise SystemExit("Use single-zoom M1 metrics to match the selected LODs")
+        m1_anchors = {row["building_id"]: row for row in m1["terrain_anchor_samples"]}
+        lod_counts_expected = m1["rendered_buildings_by_lod_at_max_zoom"]
+        if len(m1_anchors) != sum(lod_counts_expected.values()):
+            raise SystemExit("M1 anchor IDs do not match the count of rendered buildings")
+        missing_footprints = set(m1_anchors) - selected.keys()
+        if missing_footprints:
+            raise SystemExit(f"{len(missing_footprints)} rendered buildings lack matching footprints")
+        selected = {ident: feature for ident, feature in selected.items() if ident in m1_anchors}
+        lod2_rejections = set(m1["lod2_rejected_buildings"])
+    del m0
     missing_measured_height = sum(
         feature["properties"].get("height") is None for feature in selected.values()
     )
-    lod1_ranges: dict[str, tuple[float, float]] = {}
+    solid_ranges: dict[str, tuple[float, float]] = {}
+    lod_counts = {"1": 0, "2": 0}
     for source in inputs:
         for _, building in ET.iterparse(source, events=("end",)):
             if building.tag != f"{{{build_m0.BLDG}}}Building":
                 continue
             ident = build_m0.building_id(building)
             if ident in selected:
+                # A single-zoom M1 run uses LOD2 when present unless it rejected the solid.
+                # Check both the reconstructed Z bases and the counts before writing tiles.
+                lod = 2 if (lod_counts_expected and lod_counts_expected.get("2", 0)
+                            and ident not in lod2_rejections
+                            and building.find(f"{{{build_m0.BLDG}}}lod2Solid") is not None) else 1
                 try:
-                    rings = build_m1.read_solid(building)
+                    rings = build_m1.read_solid(building, lod)
                     z = [point[2] for face in rings for point in build_m1.face_points(face)]
-                    lod1_ranges[ident] = (min(z), max(z))
+                    base_z = min(z)
+                    if m1_anchors is not None and base_z != m1_anchors[ident]["base_z_m"]:
+                        raise SystemExit(f"Solid base Z differs from M1 for {ident}")
+                    solid_ranges[ident] = (base_z, max(z))
+                    lod_counts[str(lod)] += 1
                 except (ValueError, TypeError, OverflowError):
-                    pass
+                    if m1_anchors is not None:
+                        raise
             building.clear()
 
-    excluded_missing_lod1 = len(selected) - len(lod1_ranges)
-    selected = {ident: feature for ident, feature in selected.items() if ident in lod1_ranges}
+    if m1_anchors is not None and (set(solid_ranges) != set(m1_anchors)
+                                   or {lod: n for lod, n in lod_counts.items() if n} != lod_counts_expected):
+        raise SystemExit("MVT control does not match the rendered M1 population by LOD")
+    excluded_missing_lod1 = len(selected) - len(solid_ranges)
+    selected = {ident: feature for ident, feature in selected.items() if ident in solid_ranges}
     if not selected:
-        raise SystemExit("No buildings have both measuredHeight and usable LOD1 solids")
+        raise SystemExit("No buildings have both usable footprints and solids")
 
     features = []
     bases, heights = [], []
     for ident, feature in selected.items():
-        base_z, top_z = lod1_ranges[ident]
-        geom = shape(feature["geometry"])
-        anchor = geom.representative_point()
+        base_z, top_z = solid_ranges[ident]
         height = top_z - base_z
-        feature["properties"].update({
-            "height": height,
-            "base_z": base_z,
-            "anchor_lon": anchor.x,
-            "anchor_lat": anchor.y,
-        })
+        properties = {"height": height, "base_z": base_z}
+        if args.minimal_properties:
+            feature["properties"] = properties
+        else:
+            anchor = shape(feature["geometry"]).representative_point()
+            properties.update({"anchor_lon": anchor.x, "anchor_lat": anchor.y})
+            feature["properties"].update(properties)
         features.append(feature)
         bases.append(base_z)
         heights.append(height)
@@ -94,12 +130,14 @@ def main() -> None:
     outdir = args.output_dir
     outdir.mkdir(parents=True, exist_ok=True)
     geojson_path = outdir / "buildings.geojson"
-    mbtiles_path = outdir / "muroran-m0.mbtiles"
-    pmtiles_path = outdir / "muroran-m0.pmtiles"
+    stem = "matched-mvt" if args.match_m1_metrics else "muroran-m0"
+    mbtiles_path = outdir / f"{stem}.mbtiles"
+    pmtiles_path = outdir / f"{stem}.pmtiles"
     for generated in (mbtiles_path, pmtiles_path):
         generated.unlink(missing_ok=True)
     geojson_path.write_text(json.dumps({"type": "FeatureCollection", "features": features},
                                       separators=(",", ":")), encoding="utf-8")
+    extraction_seconds = time.perf_counter() - started
     conversion_started = time.perf_counter()
     subprocess.run([
         "tippecanoe", "--force", "--output", str(mbtiles_path),
@@ -118,26 +156,32 @@ def main() -> None:
     sizes = [row[0] for row in tile_rows]
     p95 = sizes[max(0, math.ceil(.95 * len(sizes)) - 1)]
     metrics = {
-        "experiment": "M2 matched MVT control; LOD0 footprints with LOD1 base and extent",
+        "experiment": "M2 matched MVT control; LOD0 footprints with solid base and extent",
         "input_path": str(args.input), "input_files": len(inputs),
         "input_bytes": sum(source.stat().st_size for source in inputs),
         "input_sha256": digest, "srs_names": srs_names, "bbox_wsen": bbox,
         "zoom": args.zoom, "selected_buildings": len(features),
-        "population_rule": "M0 footprint representative point in bounds AND usable lod1Solid; height is the LOD1 solid extent",
+        "population_rule": ("M1-rendered buildings at highest zoom" if m1_anchors is not None else
+                            "M0 footprint representative point in bounds AND usable lod1Solid"),
+        "match_m1_metrics": str(args.match_m1_metrics) if args.match_m1_metrics else None,
+        "solid_lod_counts": lod_counts,
+        "mvt_fields": sorted(features[0]["properties"]),
         "excluded_missing_lod1": excluded_missing_lod1, "geometry_failures": excluded_missing_lod1,
         "source_missing_measuredHeight": missing_measured_height, "missing_height": 0,
         "building_base_z_jgd2011_m_min_median_max": [min(bases), statistics.median(bases), max(bases)],
-        "lod1_solid_height_m_min_median_max": [min(heights), statistics.median(heights), max(heights)],
+        ("solid_height_m_min_median_max" if m1_anchors is not None else
+         "lod1_solid_height_m_min_median_max"): [min(heights), statistics.median(heights), max(heights)],
         "base_z_reference": "raw minimum gml:posList Z in source EPSG:6697; no JGD2024 conversion applied",
-        "height_reference": "maximum minus minimum LOD1 solid Z; matches each selected M1 solid extent",
+        "height_reference": "maximum minus minimum source Z of the selected solid",
         "timings_seconds": {
-            "extract_lod0_and_match_lod1": round(time.perf_counter() - started, 3),
+            "extract_and_write_geojson": round(extraction_seconds, 3),
             "tippecanoe": round(tippecanoe_seconds, 3),
             "pmtiles_convert": round(pmtiles_seconds, 3),
         },
         "tippecanoe": version(["tippecanoe", "--version"]),
         "pmtiles": version(["pmtiles", "version"]),
-        "mvt_tiles": len(sizes), "tile_size_bytes_median_p95_max": [statistics.median(sizes), p95, max(sizes)],
+        "mvt_tiles": len(sizes), "tile_payload_bytes_total": sum(sizes),
+        "tile_size_bytes_median_p95_max": [statistics.median(sizes), p95, max(sizes)],
         "mbtiles_size_bytes": mbtiles_path.stat().st_size,
         "pmtiles_size_bytes": pmtiles_path.stat().st_size,
         "pmtiles_sha256": hashlib.sha256(pmtiles_path.read_bytes()).hexdigest(),

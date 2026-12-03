@@ -1,13 +1,15 @@
 # MuroranTiles
 
-**Compact 3D buildings in everyday map tiles.**
-Make space.
+**3D buildings in ordinary map tiles.**
 
-MuroranTiles packages Draco-compressed GLB building geometry in ordinary XYZ-addressed PMTiles and renders it with MapLibre GL JS. It is a small proposal for publishing citywide 3D buildings without operating a specialized 3D tile server.
+MuroranTiles puts Draco-compressed GLB buildings in ordinary XYZ-addressed PMTiles. MapLibre GL JS draws them. No dedicated 3D tile server is needed.
 
-## Muroran D proposal
+- [Explore Muroran](docs/citywide.html)
+- [Sapporo Murorantiles](docs/sapporo-sample/review.html)
 
-The current review build contains 55,906 PLATEAU LOD1 buildings in four data zoom tiers. z12 remains an experiment control and is excluded from the product archive.
+## Muroran
+
+The current build has 55,906 PLATEAU LOD1 buildings in four data tiers. z12 is an experiment control. It is not in the product archive.
 
 | Tier | Tiles | GLB payload | Purpose |
 | --- | ---: | ---: | --- |
@@ -17,15 +19,42 @@ The current review build contains 55,906 PLATEAU LOD1 buildings in four data zoo
 | z16 | 369 | 2.61 MiB | Highest data zoom |
 | Archive | 534 | 8.34 MiB | Single PMTiles v3 file |
 
-Below display zoom 13, the viewer shows bvmap's 2D context alone. At z13 the buildings are fully transparent; they fade linearly to full opacity at z13.8. Data tiers z13–16 serve display zooms 13–16, and z16 is reused through display z22. Browser review across z13–22 found z18 to be the more useful display cap: z22 works, but only magnifies the same geometry. The map keeps center, zoom, pitch and bearing in the URL hash.
+Display zoom and data zoom are separate:
 
-Why Draco GLB in PMTiles? Draco compresses full mesh geometry, GLB is a common glTF container, and PMTiles packages standard XYZ-addressed tiles in one static range-readable archive. Together they deliver full LOD1 surfaces without a dedicated 3D tile server. In the measured z16 Muroran comparison, D was 21.84% smaller than the MVT archive, but A used footprint extrusion while D carried LOD1 solids. This result is specific to this dataset and zoom.
+| Display zoom | What the viewer shows | Building data |
+| --- | --- | --- |
+| Below z13 | bvmap 2D only | None |
+| z13–13.8 | Buildings fade in | z13 |
+| z13.8–16 | Full-opacity 3D buildings | Matching z13–16 tier |
+| Above z16 through z22 | Same buildings enlarged | Reuses z16 |
 
-The GLB contains merged geometry, with no per-building IDs or semantic attributes. Cesium may be able to read the same standard GLB payloads; that path has not been verified.
+The highest data zoom is **z16**. Its measured horizontal displacement bound is 2.6 cm: 0.12 CSS px at display z18 and 1.88 px at z22. The viewer reuses z16 through z22. This allows a closer flight but adds no detail. The display cap is z22. The URL hash stores the map view.
+
+## Downtown Sapporo
+
+The nine-mesh sample covers 14,067 buildings in 55 data z16 tiles. It renders 822 in LOD2 and 13,245 in LOD1. When an LOD2 solid fails validation, the converter uses its complete LOD1 solid and logs the reason. The viewer uses the single z16 tier.
+
+The D archive is **934 KiB**. A height and base elevation MVT control for the same buildings is **527 KiB**. D is **77.3% larger** here and preserves individual roof and wall geometry. The MVT control extrudes LOD0 footprints to the measured height range of the corresponding solids. See [E023](documents/experiments.md#e023--downtown-sapporo-and-the-matched-mvt-control) and the [fallback audit](documents/experiments.md#e025--sapporo-lod2-plane-check).
+
+The expanded central-to-south corridor contains 42,006 buildings. Its D archive is **2.50 MiB**; minimal MVT for the matched buildings is **1.46 MiB**. An MVT control with IDs and anchor fields is **2.60 MiB**. This comparison changes with the property set and geometry representation. See [E026](documents/experiments.md#e026--central-to-south-sapporo-size-comparison). The [Sapporo viewer](docs/sapporo-sample/review.html) includes a low west-to-east Odori Park camera run.
+
+## What D delivers
+
+- It uses common formats: GLB/glTF meshes and a PMTiles v3 XYZ archive. No new mesh codec or tile server.
+- In the matched z16 Muroran test, D was 21.84% smaller than A. A used LOD0 footprint extrusion; D used LOD1 solids. The two tests report size for their respective geometry and attribute choices.
+- GLBs keep shape and placement. The tiles carry no per-building attributes.
+- A small MapLibre custom layer uses the map's WebGL2 context and Three.js's glTF and Draco loaders. It keeps the old tier visible while the next tier loads.
+- The tour has landmark, railway and City Hall scenes. Path shows the estimated camera trace in the air as the tour plays. The City Hall roof is not a physical landing: exact contact needs z24.6 in the checked view, above the z22 cap. Map input stops playback.
+
+The basemap is `bvmap-koicha-nightsky` from stars.optgeo.org. The viewer loads the full selected zoom tier in both cities. It does not yet request only tiles in view. GPU upload time and sustained frame rate are not measured.
+
+Each PMTiles v3 `Unknown` tile holds standard GLB bytes. A metadata field names this MuroranTiles convention. It does not extend the PMTiles spec. Cesium support is untested.
+
+The camera-plan controls and shipyard pacing take cues from [dwg7/dorayaki](https://github.com/dwg7/dorayaki). The Muroran routes use MapLibre and local data.
 
 ## Build and view
 
-Requirements: Python 3.9+, GEOS 3.10+ with `geos-config`, GDAL with `gdaltransform`, gltfpack 0.19, gltf-pipeline 4.3.x, and the PMTiles CLI. Install the pinned Python dependency, then put the executables on PATH or pass their paths:
+Requirements: Python 3.9+, GEOS 3.10+ (`geos-config`), GDAL (`gdaltransform`), gltfpack (meshoptimizer v0.19), gltf-pipeline 4.3.x, and the PMTiles CLI. Install the Python dependency. Put the tools on `PATH` or pass their paths:
 
 ```sh
 python3 -m pip install -r requirements.txt
@@ -35,13 +64,15 @@ python3 scripts/build_citywide_d.py \
 python3 scripts/serve_demo.py
 ```
 
-Open http://127.0.0.1:8000/docs/. The build fetches only the official Muroran building GML members when absent, generates requested zooms in one CityGML pass, creates D/Draco GLBs, packages and verifies PMTiles, and writes the map tile index. Source GML and intermediate files stay under ignored data/ and build/ paths. The static product page is docs/citywide.html; the archive is docs/muroran-citywide.pmtiles.
+Open [the local demo](http://127.0.0.1:8000/docs/). The build fetches official Muroran building GML files when needed. It creates the requested tiers, writes Draco GLBs, packages PMTiles and checks the archive. Source data and intermediates stay under ignored `data/` and `build/`. The page is `docs/citywide.html`; the archive is `docs/muroran-citywide.pmtiles`.
 
-The production script builds data zooms 13–16 by default. Use --zooms to select generated levels; --package-zooms can keep experiment controls out of the product archive. The archive contains PMTiles v3 tile type Unknown (0), no extra PMTiles tile compression, and a JSON metadata identifier for the GLB payload convention. It is not a PMTiles specification extension.
+The build defaults to data zooms 13–16. Use `--zooms` to choose levels and `--package-zooms` to omit experiment tiers. The archive uses PMTiles v3 tile type Unknown (0), with no extra tile compression. Its metadata identifies the GLB payload convention.
+
+The Sapporo commands are in [E023](documents/experiments.md#e023--downtown-sapporo-and-the-matched-mvt-control). They accept an external work directory.
 
 ## Hosting
 
-The current archive is 8.34 MiB, so GitHub Pages is suitable for this Muroran prototype. Measure archive growth and delivery load before selecting a host for a larger city such as Sapporo. Source Cooperative or Stars Martin remain options if the archive outgrows static Pages hosting.
+GitHub Pages can serve the 8.34 MiB Muroran build and the current small Sapporo sample. The wider corridor archive is 2.50 MiB and remains a local review artifact. Neither archive requires a dedicated tile server. Measure viewport-based loading before choosing the host for larger city builds. Source Cooperative and Stars Martin remain options.
 
 ## Project notes
 
@@ -50,4 +81,4 @@ The current archive is 8.34 MiB, so GitHub Pages is suitable for this Muroran pr
 - The Mapterhorn Japan Bridge elevation layer is used through Stars XYZ/TileJSON, not a browser-side PMTiles DEM client.
 - Mago3DTiler was studied as an open-source reference; no source was copied. Future reuse will include acknowledgement and license handling.
 
-Detailed measurements and limits: [Experiments](documents/experiments.md). Durable choices: [Decisions](documents/decisions.md). System outline: [Architecture](documents/architecture.md). [AGENTS.md](AGENTS.md) records contributor guidance.
+Detailed measurements and limits: [Experiments](documents/experiments.md). An initial xing sample delivered 7.45 MiB for three Odori-area B3DM tiles, compared with 342.5 KiB of D payload in 12 intersecting z16 tiles. The sample uses an older PLATEAU specification and different LOD/population, so it is not a general 3D Tiles size result. See [E028](documents/experiments.md#e028--initial-comparison-with-plateau-3d-tiles). Durable choices: [Decisions](documents/decisions.md). System outline: [Architecture](documents/architecture.md). The current dependency inventory and reduction candidates are in the [software bill of materials](documents/software-bill-of-materials.md); the unpublished [LinkedIn draft](documents/linkedin-draft.md) is for review only. [AGENTS.md](AGENTS.md) records contributor guidance.
