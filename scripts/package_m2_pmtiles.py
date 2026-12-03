@@ -98,7 +98,7 @@ def main() -> None:
             CREATE UNIQUE INDEX tile_index ON tiles (zoom_level, tile_column, tile_row);
         """)
         metadata = {
-            "name": "MuroranTiles D/Draco GLB citywide",
+            "name": "MuroranTiles D/Draco GLB",
             "format": "glb",
             "bounds": f"{west},{south},{east},{north}",
             "center": f"{(west + east) / 2},{(south + north) / 2},{max(zoom_levels)}",

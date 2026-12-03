@@ -501,7 +501,7 @@ The browser-facing proposal is now D-only. MVT A remains in the E001/E011 experi
 ## E013 — constrained faces, multizoom data and precision budget
 
 **Date:** 2026-12-03
-**Status:** The malformed roof was traced to unconstrained Delaunay filtering and fixed. Data zooms 12–16 were generated and measured; the product PMTiles contains only z13–16. The repaired building and opacity ramp were visually checked in the local browser; the full display z13–22 review remains open.
+**Status:** The malformed roof was traced to unconstrained Delaunay filtering and fixed. Data zooms 12–16 were generated and measured; the product PMTiles contains only z13–16. The repaired building, opacity ramp, below-z13 basemap handoff, and display views z13–22 were visually checked. The viewer uses z16 data through display z22; z18 remains a candidate display cap pending owner choice.
 
 ### Geometry diagnosis and fix
 
@@ -544,7 +544,7 @@ At latitude 42.33° and MapLibre's 512 CSS-pixel world tile, map scale is approx
 
 In the local browser, the reported building was revisited at display z15.36 after rebuilding the roof with constrained triangulation; the formerly missing triangular roof area was filled. At z12.9 the D layer was removed and the bvmap 2D context remained. The loaded z13 layer was invisible at display z13 (opacity 0), visibly semi-transparent at z13.4 (opacity 0.5), and opaque at z13.8 (opacity 1). The opacity function updates on each MapLibre `zoom` event, while tile-tier changes happen at `zoomend`.
 
-Representative views at display z13, 13.4, 13.8, 14, 15, 16, 17, 18, 20, 21 and 22 were reviewed. The viewer loaded the matching z13, z14 and z15 tiers and z16 at display z16 and above; the z16 panel reported 369 tiles, 2.61 MiB, and 0.328 s parse+Draco in this browser session. Views stayed aligned with the basemap across those transitions. z18 and z22 were compared on the same target area: z22 displayed the same z16 geometry at a much tighter crop, with no new shape detail and no obvious quantization artifacts in the reviewed roof edges. z18 keeps more surrounding context and is the more useful default cap; z22 remains functional as an inspection overzoom.
+Representative views at display z13, 13.4, 13.8, 14, 15, 16, 17, 18, 20, 21 and 22 were reviewed. The viewer loaded the matching z13, z14 and z15 tiers and z16 at display z16 and above; the z16 panel reported 369 tiles, 2.61 MiB, and 0.328 s parse+Draco in this browser session. Views stayed aligned with the basemap across those transitions. z18 and z22 were compared on the same target area: z22 displayed the same z16 geometry at a much tighter crop, with no new shape detail and no obvious quantization artifacts in the reviewed roof edges. z18 keeps more surrounding context and remains the preferred display-cap candidate; the viewer's maxZoom stays 22 pending owner choice.
 
 MapLibre GL JS 6.20.0 requires WebGL2; its custom layer receives the WebGL2 context, which this page passes to Three.js. The GLB is decoded by GLTFLoader/DRACOLoader and rendered in that shared WebGL2 context. This is not a direct shader feed.
 
@@ -552,4 +552,141 @@ MapLibre GL JS 6.20.0 requires WebGL2; its custom layer receives the WebGL2 cont
 
 - Input GML: **508,426,846 B** (100 building GML files). The five-level build took **565.526 s** end to end; M1 geometry generation took **374.997 s**, D Draco conversion **142.031 s**, and packaging the four product tiers **0.178 s**.
 - Environment: macOS 27.2.1 arm64; Python 3.9.6; Shapely 2.0.7; GEOS C API 3.14.1; GDAL 3.13.1; gltfpack 0.19; gltf-pipeline 4.3.1; PMTiles CLI 1.28.0; MapLibre GL JS 6.20.0; Three.js 0.186.1.
-- The current viewer shows D from display z13 and fades to full opacity at z13.8. Data tiers13–16 are selected at display z13–16, and z16 is reused through z22. The repaired building, fade, below-z13 handoff, and representative z13–22 views were visually checked. GPU upload, full-frame FPS, and terrain residual remain unmeasured.
+- The viewer shows D from display z13 and fades to full opacity at z13.8. Data tiers z13–16 are selected at display z13–16, and z16 is reused through z22. The repaired building, fade, below-z13 handoff, and representative z13–22 views were visually checked. GPU upload, full-frame FPS, and terrain residual remain unmeasured.
+
+## E014 — z16 data overzoom and viewer maxZoom diagnosis
+
+**Date:** 2026-12-03
+**Status:** The displayed z16→22 failure was traced to the local product page's `maxZoom: 18` setting, introduced while applying the z18 candidate as a hard cap. The PMTiles z16 reuse path and custom-layer anchor transform were not the cause. The viewer maxZoom was restored to 22 as requested; z18 remains a candidate, not a final owner decision. After the change, z16 geometry remained visible at z16, z18, z20 and z22 at the fixed camera.
+
+### Reproduction and evidence
+
+- The existing local demo at `http://127.0.0.1:8000/docs/citywide.html` was used. Starting at z15, the panel reported D z15 / 114 tiles; at z16 it reported D z16 / 369 tiles. The browser displayed the buildings and retained the same camera center, pitch, and bearing.
+- On the working-tree version before correction, `docs/citywide.html` set MapLibre `maxZoom: 18`. Thus users could not interactively zoom farther than z18 even though `activeZoomLevel()` correctly returned data z16 for every zoom >=16 and `showLevel()` intentionally avoided reloading when the active tier remained z16. This was the direct cause of the reported failure to reach z20/z22.
+- After restoring `maxZoom: 22`, the same location, center, pitch and bearing were checked at z16, z18, z20 and z22. Buildings stayed aligned with the basemap and visible. The info panel continued to report D · LOD1 · z16 / 369 tiles and 2.61 MiB at every zoom; after the initial z16 load (parse + Draco 0.327 s, complete load 0.885 s in this browser session), zooming within the tier required no new GLB parse/load. No flicker or anchor drift was observed in this short visual check.
+- The local `serve_demo.py` invocation could not bind to 127.0.0.1:8000 under this execution sandbox (`PermissionError`). The already-running local demo at that URL served the working-tree files and was reused for browser checks. The pre-fix and post-fix screens were reviewed at the same camera; the pre-fix code limited interactive zoom at 18, while the post-fix page allows z22.
+
+| Display zoom | Selected data tier | Buildings visible | Transferred GLB / parse+Draco | Screenshot |
+| --- | ---: | --- | --- | --- |
+| z16 | z16 | Yes | 2.61 MiB / 0.327 s parse + Draco | Browser capture reviewed |
+| z18 | z16 | Yes | Same loaded set; no new parse/load observed | Browser capture reviewed |
+| z20 | z16 | Yes | Same loaded set; no new parse/load observed | Browser capture reviewed |
+| z22 | z16 | Yes | Same loaded set; no new parse/load observed | Browser capture reviewed |
+
+## E015 — steel material and temper-blue interface accent
+
+**Date:** 2026-12-03
+**Status:** Steel/blue palette applied only in `docs/citywide.html` and visually reviewed over the unchanged bvmap-koicha-nightsky basemap. This is a palette proposal for owner review, not a durable design decision.
+
+- Building material changed from gold to silver-blue steel (`#b9c7d8`), with metalness 0.42 and roughness 0.34. Key and fill lights were shifted to neutral/cool blue; the warm orange furnace light was replaced with a subdued temper-blue light so the overall building reads as steel.
+- Panel border, brand metadata and statistics use temper-blue accents based on `#2e4a8a`; the panel background shifts to blue-black. The external basemap style was not changed.
+- The z16, z18, z20 and z22 views were checked at the same camera after the change. Building silhouettes and positions remained stable; metallic highlights read as cool steel against the dark context. A possible alternative is to restore a low-intensity orange furnace rim light while retaining the steel material and blue UI accents; owner preference remains open.
+
+## E016 — Muroran landmark flight plan and route overlay
+
+**Date:** 2026-12-03
+**Status:** The landmark tour, shared camera-target path, and terrain-sampled 3D route are in `docs/citywide.html` and were visually checked locally. The camera now follows the path tangent and allocates a three-minute playthrough by path length; it still follows a hand-authored scenic spline, not a railway or road centerline.
+
+- The hand-written camera plan makes close, high-pitch passes around Muroran Station, Cape Chikyu, Mount Sokuryo, Hakucho Bridge, and the industrial port/shipyard waterfront, with a maximum zoom of 18. Play and previous/next interpolate the map center along the same centripetal Catmull–Rom horizontal path used by the overlay; zoom and pitch ease between stops, while bearing follows the horizontal path tangent so the view looks ahead. A three-minute full playthrough is divided in proportion to segment length.
+- bvmap exposes 8,796 loaded `RdCL` line features through `map.querySourceFeatures('bvmap', {sourceLayer: 'RdCL'})`; 387 intersect a 0.02° box around the central-city camera view. This confirms a direct centerline source, but no network stitching or road-following path has been implemented yet.
+- The live `bvmap-koicha-nightsky` style JSON exposes `RailCL` as the railway-centerline source layer. Its JR features are distinguished by `vt_rtcode: "JR"`; `vt_railstate` identifies tunnels, underground sections, and bridges/elevated sections, while `vt_sngldbl` identifies station sections and track configuration. A view of the local tour showed railway geometry in the industrial/urban corridor. The current spline has not been snapped to those lines. A dedicated Muroran Main Line scenario should use these source geometries, join tile-split features, and derive forward bearing from the resulting track path.
+- `map.queryTerrainElevation` returned sampled values after `idle`, including about 93 m at the Cape Chikyu shot and 194 m at the Mount Sokuryo shot. The shared route samples terrain every ~24 m and draws a Three.js tube 24 m above sampled ground for visibility.
+- Local browser review confirmed Play advanced from stop 1 to stop 3 while the map center followed the displayed path. The path describes the camera target/map center, not the camera eye; the visible 24 m tube offset is not a claim about flight altitude. It is still not a road route.
+- Railway scenario research found that stars' current bvmap style contains the JR line geometry and useful rail-state attributes. Multiple concise scenarios (scenic flight, Muroran Main Line, and later a city-hall landing) would clarify distinct flight intentions; add a selector only when at least two complete paths are ready.
+- A PLATEAU-aware Muroran City Hall landing is feasible as a small dedicated beat, but is not implemented. The local source GML contains candidate building `01205-bldg-55591` in `63403777_bldg_6697_op.gml`; its LOD1 solid has a horizontal roof face at 17.882 m, while `measuredHeight` is 22.8 m. The candidate roof point is 140.9737643, 42.3152062, in z16 tile 16/58431/24250, which is present in the D dataset. Use the roof-face geometry, not `measuredHeight`, for contact height. The building-to-city-hall identity and roof point still need visual confirmation against the official address at 幸町1番2号. A true landing also needs control of the camera eye/clearance; moving MapLibre's center target to the roof is not itself a landing. A plaza jump needs a verified open-space point and terrain-height check.
+- The shot-script and industrial shipyard-tour pacing were informed by [dwg7/dorayaki](https://github.com/dwg7/dorayaki). This implementation remains a compact MapLibre-native plan rather than a port of dorayaki's player.
+
+## E017 — Muroran Main Line geometry feasibility
+
+**Date:** 2026-12-03
+**Status:** A short connected JR line candidate was extracted from the live bvmap source in the local MapLibre page. This confirms feasibility for a bounded railway scenario; it is not yet a citywide rail-network solution.
+
+- At display z14.03 around Muroran Station, `map.querySourceFeatures('bvmap', {sourceLayer: 'RailCL'})` returned 140 loaded railway features, including 29 with `vt_rtcode: "JR"`. The JR set contained 27 `LineString` and 2 `MultiLineString` features; flattening multi-lines produced 32 line parts.
+- Endpoints snapped to a 1e-5-degree grid (about 0.8 m east-west and 1.1 m north-south at Muroran) yielded a largest tunnel-bearing component of 15 parts and 54 vertices. It had exactly two degree-1 endpoints and fourteen degree-2 nodes, no branches, and measured approximately 2,426 m along the source vertices. Its endpoints were [140.99578, 42.32622] and [140.97635, 42.31773]. The component carried `通常部` and `トンネル` rail states, and `複線以上`, `駅部分`, and `非表示` track classifications.
+- This is enough for a short camera run along connected line geometry. Since `querySourceFeatures` only returns currently loaded tiles, a scenario must first bring this corridor into view and wait for source tiles to load. The route extractor must handle `MultiLineString`, tile-split parts, and a small endpoint tolerance. The candidate itself contained no bridge state; that does not establish whether other Muroran Main Line segments contain bridges.
+- The evidence was obtained from the actual live style source and decoded feature geometries, rather than the style catalogue description alone. A temporary in-page diagnostic was removed after measurement.
+
+## E018 — Railway-following camera scenario
+
+**Date:** 2026-12-03
+**Status:** The local citywide demo now offers a separate Muroran Main Line scenario beside the scenic tour. The browser loaded the railway route, showed its route overlay, and visibly advanced the camera along the extracted line.
+
+- Selecting the railway scenario moves to the Muroran Station corridor at z14.03, waits for bvmap tiles, queries the live `RailCL` source layer, flattens `LineString`/`MultiLineString` features, joins endpoint-matched segments, and selects the longest unbranched JR component containing a non-surface rail state. No route coordinates are hand-entered.
+- The measured candidate is about 2.43 km and becomes 15 camera stops spaced at roughly 220 m, plus state transitions. Play uses the existing three-minute length-proportional animation and computes bearing from the path tangent, looking along the travel direction. The z16 camera begins at the eastern end near 140.99578, 42.32622 and proceeds southwest toward Muroran Station.
+- The route overlay is colored by source state: normal line, tunnel, or bridge/elevated. The selected sample contains ordinary and tunnel sections; it contains no bridge section, so the bridge color is implemented but not exercised by this route. Stop labels also expose the current state and distance.
+- A local browser check confirmed the selector, z16 route view, route overlay, and camera movement after Play (map hash changed along the route; first stop advanced about 34 m during a 1.8 s observation). Scenic playback remains the default. This short viewport-derived sample is a prototype, not a persistent citywide rail graph; its behavior depends on the currently served bvmap style and loaded source tiles.
+
+## E019 — City Hall roof-position arrival and plaza jump
+
+**Date:** 2026-12-03
+**Status:** A third selectable scene locates the PLATEAU City Hall model and the adjacent plaza, reads terrain height, and animates a roof-position arrival followed by a jump to the plaza while retaining the product z18 cap. It is a visual arrival effect, not a physical camera touchdown.
+
+- At z17–18 the candidate PLATEAU model `01205-bldg-55591` in `63403777_bldg_6697_op.gml` aligns with the `室蘭市役所` basemap label and the expected City Hall footprint. The CityGML LOD1 horizontal roof face is at 17.882 m; `measuredHeight` is 22.8 m and is not the roof contact elevation.
+- The open parcel immediately south of the building was selected as plaza point [140.97385, 42.31458]. `map.queryTerrainElevation(..., {exaggerated:false})` returned 2.4 m. The roof-to-plaza vertical difference is therefore about 15.5 m using the project’s adopted PLATEAU/Mapterhorn height alignment.
+- MapLibre GL JS 6.20.0 exposes `calculateCameraOptionsFromCameraLngLatAltRotation`, which converts a camera position and rotation to regular map camera options. A camera 2 m above the 17.882 m roof at the roof coordinate resolves to display z24.6 in this viewport. Allowing that zoom made the bvmap/PLATEAU view blank. The ordinary product cap is z18, so the scene clamps to z18 and remains visible instead of claiming physical contact. The cap is restored to z18 when changing scenarios.
+- At z18 the roof-position arrival and plaza scene completed in the browser with the buildings and basemap still visible; the URL ended near [140.97385, 42.314574, z18]. The camera position requested by the script is not physically realized once the maxZoom clamp applies. Exact roof contact remains an open idea only if it can be done without blanking the map or changing the chosen display cap.
+- The scene uses the verified roof-face elevation and queried plaza DEM height; it does not alter or synthesize building geometry. The route overlay is disabled for this scene because the existing overlay represents camera targets rather than the camera-eye arc.
+
+## E020 — Sapporo LOD2 single-mesh conversion feasibility
+
+**Date:** 2026-12-04
+
+**Status:** A bounded Sapporo sample confirms that individual mesh files can be fetched and that the current projection and constrained triangulation work for most selected LOD2 buildings after resolving shared polygon references. This did not produce GLB or PMTiles: the environment lacks `gltfpack`, and the production reader assumes inline LOD1 surfaces. No repository implementation or generated data was changed by the trial.
+
+- The official PLATEAU catalog/API identifies Sapporo (`01100`), data year **2020**, registration year **2024**, CityGML specification **4.1**. Dataset page: https://www.geospatial.jp/ckan/dataset/plateau-01100-sapporo-shi-2020. API query: https://api.plateauview.mlit.go.jp/datacatalog/citygml/mm:64414267?types=bldg. The API is marked experimental.
+- Mesh `64414267` has `maxLod: 2` and a direct GML URL: https://assets.cms.plateau.reearth.io/assets/be/3b8cfb-5459-4f9d-b08c-fb4ab72fbdbd/01100_sapporo-shi_city_2020_citygml_7_op/udx/bldg/64414267_bldg_6697_op.gml. Its `srsName` is EPSG:6697. The data license was not confirmed from the API response; confirm it on the dataset page before redistribution. A full-city archive checksum was not obtained.
+- Only this GML was downloaded. Server-reported gzip size: **2,258,463 B**; decompressed size: **31,270,016 B**; SHA-256 of the downloaded GML: `6b5e4f1421f3f9de8cfcac2e17057e3f1c5019984f70d51c42b0a18922383966`. The roughly 2.7 GB full-city archive was not downloaded.
+- Fixed sample: bbox `[141.347, 43.055, 141.350, 43.057]`, data z16. The selected sample has **85 buildings**, of which **50** have LOD2. It was chosen for its compact extent and high LOD2 concentration within one mesh.
+- The production attempt was `python3 scripts/build_m1.py --input /private/tmp/64414267_bldg_6697_op.gml --bbox 141.347 43.055 141.350 43.057 --zooms 16 --output-dir /private/tmp/sapporo-citywide-m1`. It stopped in **0.34 s** during preflight with `Missing required executable: gltfpack`. Environment versions reported by the agent: Python system interpreter, Shapely **2.0.7**, GDAL **3.13.1**.
+- The incompatibility is structural: Sapporo LOD2 `lod2Solid` surfaces use `gml:CompositeSurface` with `xlink:href` references to shared `gml:Polygon` elements; `build_m1.read_solid` expects inline LOD1 polygons. A temporary resolver handled **4,694** surface references. Using the project CRS transform and constrained triangulator then produced **79/85** buildings: **44 LOD2** and **35 LOD1 fallback**. **6** failed the existing 0.02 m planarity check, with residuals from **0.048 m to 7.703 m**. Successful output was **5,912 triangles**, **3,113 vertices**, and **198,677 B** of tile-local OBJ across z16 tiles `16/58499/24066` and `16/58499/24067`, in **2.55 s**.
+- This is geometry feasibility only. It is not a GLB/PMTiles size result and does not establish the storage advantage of D for Sapporo. The follow-up must choose a defensible non-planar-face policy, resolve LOD2 references in a bounded way, and complete GLB plus PMTiles packaging before comparing formats.
+
+## E021 — Camera route, terrain clearance and compact tour controls
+
+**Date:** 2026-12-04
+**Status:** The Path toggle shows the estimated 3D camera-eye trace recorded during playback. Continuous seeking works for the landmark and City Hall scenes. Terrain clearance remains a heuristic and needs review on the steep route sections.
+
+- The old route mesh sampled terrain every 24 m, raised each point by 24 m, then passed those points through a Catmull–Rom tube. That smoothing can dip below the terrain between samples. We also tried a draped GeoJSON line for the map centre. The current Path control shows only the estimated camera-eye trace, which playback records without a preloaded terrain profile.
+- MapLibre GL JS 6.20.0's public `Map` API documents `calculateCameraOptionsFromCameraLngLatAltRotation`, but no `getFreeCameraOptions` method. The camera-eye estimate uses zoom, pitch, bearing, viewport height, a 36.9° field-of-view assumption, and sampled terrain elevation. A playback check raises the camera by lowering pitch when estimated clearance falls below 35 m; missing terrain uses a 22° pitch fallback. This is a safety heuristic, not a proven clearance bound.
+- The first playback implementation failed because it called the undocumented `getFreeCameraOptions()`. A separate Three.js `CatmullRomCurve3.getPointAt()` error also appeared in the earlier run. The implementation now uses a fixed arc-length sample table and the documented map camera conversion. A short browser playback advanced through the route with no new error; the older console entries remained from the failed attempt.
+- Fresh browser review showed the attribution collapsed, the map panel at **356 px** outer width (from 496 px; **28% narrower**), and three tour buttons instead of five. The active tier line now uses `z15 / 114 tiles / 2.18 MiB / 0.250 s` format. A z14 browser read measured `z14 / 38 tiles / 1.89 MiB / 0.533 s` in that session.
+- Clicking the range input moved the landmark route to **50%**. Playback resumed from **51%** and advanced to **51.4%** in 2.5 seconds before it was stopped. The same slider moved the City Hall scene to its midpoint (roof approach complete, plaza jump at 0%). These are UI checks, not a review of all route heights.
+
+Next, inspect clearance around Cape Chikyu and Mount Sokuryo, replace the FOV estimate with a directly controlled camera-eye plan if the visual error is material, and reduce the long sea crossings. The 3D trace grows as the tour plays.
+
+
+## E022 — Building-focused route and Sapporo D sample
+
+**Date:** 2026-12-04
+
+The scenic route now starts at the steelworks and moves along the developed waterfront through Tsukiji, then over the city toward Cape Chikyu. Existing LOD1 footprint representative points within 300 m of the steelworks, Tsukiji and station candidates numbered 173, 97 and 442. The two former harbor candidates had 4 and 5. These counts compare nearby building density, not screen coverage. Local playback and slider checks showed 3D buildings near the opening, midpoint and final view. Continuous clearance is still unmeasured.
+
+The Sapporo follow-up kept the E020 bounding box and the existing 0.02 m face-planarity threshold. With `--prefer-lod2`, local fragment links resolve to polygons in the same building. Buildings with no LOD2 solid use LOD1; buildings with a non-planar LOD2 face were rejected in this run. The same 79 of 85 buildings produced meshes (44 LOD2, 35 LOD1). This sample still uses M0's LOD1 footprint selection, so it does not measure coverage of buildings that lack an eligible LOD1 footprint.
+
+| Measure | Result |
+| --- | ---: |
+| Plain GLB payload | 74,132 B |
+| Draco GLB payload | 14,208 B |
+| PMTiles archive | 14,623 B |
+| Tiles | 2 |
+| Draco tile minimum / median / maximum | 2,448 / 7,104 / 11,760 B |
+| Source through plain GLB | 3.162 s |
+| Draco encoding | 0.538 s |
+| Packaging | 0.070 s |
+
+Both archived payloads matched the source GLB bytes and `pmtiles verify` passed. Archive SHA-256: `3d9de8ca007962541a22051564abb576c6ffcf5ddb99f8a0a59bb7de8e35307b`. Tested with Python 3.9.6, Shapely 2.0.7, GDAL 3.13.1, Node 22.19.0, gltf-pipeline 4.3.0, and PMTiles CLI 1.28.0. gltfpack was built from meshoptimizer tag `v0.19` (commit `fbe26ff91317bd89c67c3890e038965d55f3e354`); the executable printed `0.18`.
+
+```sh
+python3 scripts/build_m1.py --input /private/tmp/64414267_bldg_6697_op.gml \
+  --bbox 141.347 43.055 141.350 43.057 --zooms 16 --prefer-lod2 \
+  --output-dir build/sapporo-sample/m1
+python3 scripts/build_m2.py --input-dir build/sapporo-sample/m1 \
+  --output-dir build/sapporo-sample/d --variants D
+python3 scripts/package_m2_pmtiles.py --input-dir build/sapporo-sample/d/D \
+  --metrics build/sapporo-sample/d/metrics.json --m1-metrics build/sapporo-sample/m1/metrics.json \
+  --output build/sapporo-sample/sapporo-sample.pmtiles \
+  --data-manifest build/sapporo-sample/sapporo-sample-data.json
+pmtiles verify build/sapporo-sample/sapporo-sample.pmtiles
+```
+
+Put gltfpack and gltf-pipeline on PATH or pass their paths explicitly. A local copy of the Muroran viewer pointed at this archive and manifest. At display z17.5 it reused both z16 tiles and rendered the LOD2 buildings near Shiseikan Elementary School. The browser reported 13.88 KiB transferred and 0.096 s for parsing plus Draco decoding in one run. The sample is local. Citywide coverage and a matched MVT size comparison were not measured. Dataset terms still need confirmation before sharing the archive.

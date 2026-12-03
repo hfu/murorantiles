@@ -129,33 +129,49 @@ def tile_center(tile: tuple[int, int, int]) -> tuple[float, float]:
     return lon, lat
 
 
-def read_solid(building: ET.Element) -> list[list[list[tuple[float, float, float]]]]:
-    solid = building.find(f"{{{B}}}lod1Solid")
+def solid_polygons(building: ET.Element, solid: ET.Element, lod: int):
+    if lod == 1:
+        yield from solid.iter(f"{{{G}}}Polygon")
+        return
+    # This sample refers to polygons in the same building by fragment ID.
+    polygons = {poly.get(f"{{{G}}}id"): poly for poly in building.iter(f"{{{G}}}Polygon")}
+    for member in solid.iter(f"{{{G}}}surfaceMember"):
+        href = member.get("{http://www.w3.org/1999/xlink}href")
+        polygon = member.find(f"{{{G}}}Polygon") if href is None else (
+            polygons.get(href[1:]) if href.startswith("#") else None
+        )
+        if polygon is None:
+            raise ValueError(f"unsupported LOD2 surface member: {href}")
+        yield polygon
+
+
+def read_solid(building: ET.Element, lod: int = 1) -> list[list[list[tuple[float, float, float]]]]:
+    solid = building.find(f"{{{B}}}lod{lod}Solid")
     if solid is None:
-        raise ValueError("missing bldg:lod1Solid")
+        raise ValueError(f"missing bldg:lod{lod}Solid")
     faces = []
-    for polygon in solid.iter(f"{{{G}}}Polygon"):
+    for polygon in solid_polygons(building, solid, lod):
         boundaries = [polygon.find(f"./{{{G}}}exterior/{{{G}}}LinearRing")]
         boundaries.extend(polygon.findall(f"./{{{G}}}interior/{{{G}}}LinearRing"))
         face_rings = []
         for boundary in boundaries:
             pos_list = boundary.find(f"{{{G}}}posList") if boundary is not None else None
             if pos_list is None or not pos_list.text:
-                raise ValueError("LOD1 polygon boundary has no gml:posList")
+                raise ValueError("polygon boundary has no gml:posList")
             dimension = int(pos_list.attrib.get("srsDimension", "3"))
             values = [float(v) for v in pos_list.text.split()]
             if dimension != 3 or len(values) % dimension:
-                raise ValueError(f"unsupported LOD1 coordinate dimension: {dimension}")
+                raise ValueError(f"unsupported coordinate dimension: {dimension}")
             # EPSG:6697 axis order is latitude, longitude, height; GDAL uses
             # traditional GIS order here, so retain longitude, latitude, height.
             ring = [(values[i + 1], values[i], values[i + 2])
                     for i in range(0, len(values), 3)]
             if len(ring) < 4 or ring[0] != ring[-1]:
-                raise ValueError("LOD1 boundary ring is not closed")
+                raise ValueError("boundary ring is not closed")
             face_rings.append(ring)
         faces.append(face_rings)
     if not faces:
-        raise ValueError("LOD1 solid contains no polygons")
+        raise ValueError("solid contains no polygons")
     return faces
 
 
@@ -259,6 +275,8 @@ def main() -> None:
                         help="zoom levels to generate in one CityGML pass")
     parser.add_argument("--require-measured-height", action="store_true",
                         help="restrict buildings to M0's non-null measuredHeight population")
+    parser.add_argument("--prefer-lod2", action="store_true",
+                        help="use an available LOD2 solid; use LOD1 when LOD2 is absent")
     parser.add_argument("--gltfpack", default="gltfpack",
                         help="gltfpack executable (e.g. PATH or an explicit path)")
     args = parser.parse_args()
@@ -298,6 +316,7 @@ def main() -> None:
         selected_anchors[ident] = (representative.x, representative.y)
 
     raw_buildings = {}
+    building_lods = {}
     coordinate_set = set()
     stats = Counter()
     for source in inputs:
@@ -309,20 +328,22 @@ def main() -> None:
                 element.clear()
                 continue
             try:
-                rings = read_solid(element)
+                lod = 2 if args.prefer_lod2 and element.find(f"{{{B}}}lod2Solid") is not None else 1
+                rings = read_solid(element, lod)
+                building_lods[ident] = lod
                 raw_buildings[ident] = rings
                 for ring in rings:
                     coordinate_set.update(face_points(ring))
-                stats["source_buildings_with_lod1"] += 1
+                stats[f"source_buildings_with_lod{lod}"] += 1
             except (ValueError, TypeError, OverflowError):
                 stats["geometry_failures"] += 1
             element.clear()
     stats["selected_buildings"] = len(selected_ids)
-    stats["missing_lod1"] = len(selected_ids) - len(raw_buildings)
+    stats["unreadable_solids"] = len(selected_ids) - len(raw_buildings)
     if srs_names != [EXPECTED_SRS]:
         raise SystemExit(f"Unexpected source srsName: {srs_names}")
     if not raw_buildings:
-        raise SystemExit("No selected LOD1 solids found")
+        raise SystemExit("No selected building solids found")
 
     terrain_anchor_samples = [
         {
@@ -377,6 +398,7 @@ def main() -> None:
         faces = []
         face_count = 0
         buildings_written = 0
+        lod_counts = Counter()
         for ident, rings in buildings:
             building_faces = []
             try:
@@ -408,6 +430,7 @@ def main() -> None:
                 faces.append(face)
                 face_count += 1
             buildings_written += 1
+            lod_counts[building_lods[ident]] += 1
         if not faces:
             raise SystemExit(f"No valid building faces were written for tile {tile}")
         with obj_path.open("w", encoding="ascii") as obj:
@@ -419,7 +442,8 @@ def main() -> None:
         subprocess.run([args.gltfpack, "-i", str(obj_path), "-o", str(glb_path), "-noq"], check=True)
         tile_metrics.append({
             "zxy": list(tile), "buildings": buildings_written, "faces_triangles": face_count,
-            "vertices": len(vertices), "origin_epsg3857_xyz_m": [round(v, 4) for v in origin],
+            "vertices": len(vertices), "buildings_by_lod": dict(lod_counts),
+            "origin_epsg3857_xyz_m": [round(v, 4) for v in origin],
             "obj_bytes": obj_path.stat().st_size, "glb_bytes": glb_path.stat().st_size,
             "glb_sha256": hashlib.sha256(glb_path.read_bytes()).hexdigest(),
         })
@@ -443,8 +467,7 @@ def main() -> None:
             ] if level_sizes else None,
         })
     metrics = {
-        "experiment": "M1 LOD1 Solid to plain GLB per XYZ tile",
-        "dataset": "PLATEAU 3D都市モデル 北海道室蘭市（2022年度）CityGML v4 / 仕様4.1",
+        "experiment": "M1 building solids to plain GLB per XYZ tile",
         "input_path": str(args.input), "input_files": len(inputs),
         "input_bytes": sum(source.stat().st_size for source in inputs),
         "input_sha256": digest, "srs_names": srs_names,
@@ -452,14 +475,16 @@ def main() -> None:
         "bbox_wsen": bbox, "zoom": max(zooms), "zoom_levels": zooms,
         "selected_buildings": stats["selected_buildings"],
         "buildings_with_lod1": stats["source_buildings_with_lod1"],
-        "missing_lod1": stats["missing_lod1"], "geometry_failures": stats["geometry_failures"],
+        "buildings_with_lod2": stats["source_buildings_with_lod2"],
+        "unreadable_solids": stats["unreadable_solids"], "geometry_failures": stats["geometry_failures"],
+        **({"missing_lod1": stats["unreadable_solids"]} if not args.prefer_lod2 else {}),
         "missing_m0_measuredHeight": missing_measured_height,
         "excluded_missing_m0_measuredHeight": excluded_missing_measured_height,
         "population_rule": "M0 measuredHeight present" if args.require_measured_height else "all M0-selected buildings",
         "building_base_z_m_min_median_max": [
             min(base_elevations), statistics.median(base_elevations), max(base_elevations)
         ] if base_elevations else None,
-        "lod1_solid_height_m_min_median_max": [
+        ("solid_height_m_min_median_max" if args.prefer_lod2 else "lod1_solid_height_m_min_median_max"): [
             min(solid_heights), statistics.median(solid_heights), max(solid_heights)
         ] if solid_heights else None,
         "unique_source_vertices": len(ordered_coords), "tiles": tile_metrics,
