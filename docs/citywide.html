@@ -9,13 +9,13 @@
     html, body, #map { width: 100%; height: 100%; margin: 0; }
     body { color: #f4f1e8; font: 13px/1.45 system-ui, sans-serif; }
     #panel { position: absolute; z-index: 2; top: 12px; left: 12px; width: min(310px, calc(100vw - 24px));
-      padding: 12px; border: 1px solid #f6d28c3b; border-radius: 12px; background: #101712eb;
+      padding: 12px; border: 1px solid #2e4a8a80; border-radius: 12px; background: #101721eb;
       box-shadow: 0 8px 32px #0008; backdrop-filter: blur(12px); }
     #panel.minimized { width: auto; padding: 7px 10px; }
     .header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
     .brand { display: grid; gap: 1px; }
     .brand strong { font-size: 15px; letter-spacing: .02em; }
-    .brand span { color: #d1b77c; font-size: 10px; letter-spacing: .13em; text-transform: uppercase; }
+    .brand span { color: #91acd9; font-size: 10px; letter-spacing: .13em; text-transform: uppercase; }
     button { border: 1px solid #ffffff2b; border-radius: 7px; background: #ffffff12; color: inherit;
       font: inherit; cursor: pointer; }
     #toggle { min-width: 30px; padding: 3px 8px; }
@@ -24,7 +24,7 @@
     h1 { margin: 0 0 4px; font-size: 18px; font-weight: 650; }
     p { margin: 4px 0; color: #c6c9bd; }
     #stats { margin-top: 10px; padding-top: 9px; border-top: 1px solid #ffffff24;
-      color: #f5d98f; white-space: pre-wrap; font-variant-numeric: tabular-nums; }
+      color: #b8cefa; white-space: pre-wrap; font-variant-numeric: tabular-nums; }
     .note { margin-top: 7px; color: #aeb8ad; font-size: 11px; }
     .credit { position: absolute; z-index: 1; left: 12px; bottom: 24px; color: #d9dfd8;
       text-shadow: 0 1px 4px #000; font-size: 11px; pointer-events: none; }
@@ -109,13 +109,13 @@
       return size.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits }) + ' ' + units[unit];
     }
     const scene = new THREE.Scene();
-    const keyLight = new THREE.DirectionalLight(0xffdf9b, 6.0);
+    const keyLight = new THREE.DirectionalLight(0xdce8ff, 5.2);
     keyLight.position.set(-2, -3, 5);
-    const fillLight = new THREE.DirectionalLight(0xb9d7ff, 2.2);
+    const fillLight = new THREE.DirectionalLight(0x91b5f4, 2.4);
     fillLight.position.set(4, 2, -3);
-    const furnaceLight = new THREE.DirectionalLight(0xff8a36, 1.7);
+    const furnaceLight = new THREE.DirectionalLight(0x2e4a8a, 0.8);
     furnaceLight.position.set(-4, 2, -1);
-    scene.add(new THREE.HemisphereLight(0xeaf4ff, 0x46200d, 2.2), keyLight, fillLight, furnaceLight);
+    scene.add(new THREE.HemisphereLight(0xeaf4ff, 0x17233a, 2.2), keyLight, fillLight, furnaceLight);
     const groups = [];
     let renderer;
     let mapLayer;
@@ -266,7 +266,7 @@
         }
         gltf.scene.traverse(node => {
           if (node.isMesh) node.material = new THREE.MeshStandardMaterial({
-          color: '#ffca55', metalness: 0.16, roughness: 0.28, side: THREE.DoubleSide,
+          color: '#b9c7d8', metalness: 0.42, roughness: 0.34, side: THREE.DoubleSide,
           opacity: opacityForZoom(), transparent: opacityForZoom() < 0.999,
           depthWrite: opacityForZoom() >= 0.999
           });
