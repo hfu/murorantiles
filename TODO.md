@@ -10,6 +10,7 @@ Updated: 2026-12-04
 - Changed the product page, map controls and README to short English.
 - The Path toggle shows the estimated 3D camera-eye trace recorded during playback.
 - Replaced the back and forward buttons with one draggable range slider. It scrubs the landmark, railway and City Hall scenes and resumes playback from the chosen position.
+- Playback speed changes take effect during playback.
 - Shortened the live tile readout to `z15 / 114 tiles / 2.18 MiB / 0.250 s`.
 - Added a terrain-clearance check during playback. If the DEM reports less than 35 m clearance, the camera pitch moves closer to top-down. When terrain is missing, the fallback pitch is 22 degrees.
 - Replaced Three.js `getPointAt()` route sampling with a fixed arc-length sample table. This avoids the observed invalid point in the route animation.
@@ -19,22 +20,31 @@ Updated: 2026-12-04
 
 1. [x] Set display maxzoom to z22 and keep data maxzoom at z16. Shrink the panel, collapse attribution, use simple English, and keep only the air trace.
 2. [ ] Review scenic clearance and framing. The steelworks, Mount Sokuryo foothill and Cape Chikyu approach showed buildings in three spot checks. Review continuous playback, especially on steep ground. Measure the 35 m clearance heuristic and record when DEM samples are missing.
-3. [ ] Tune the scenic tour. The new route follows the developed waterfront via Tsukiji, then city streets and the Cape Chikyu approach. Tune the opening pan toward Tsukiji and keep buildings in view through turns.
-4. [ ] Tune the rail tour and camera motion. Start with a low, near-level cab view on a verified surface segment. Handle tunnels and bridges separately. Compare horizontal, vertical and turn rates with Dorayaki before setting limits.
+3. [ ] Tune the Muroran scenic tour. Follow the developed waterfront via Tsukiji, then city streets and the Cape Chikyu approach. Keep buildings in view through turns. The Sapporo Odori route is a separate checked first pass in E027.
+4. [ ] Review the low rail view on surface, tunnel and bridge segments. Check terrain clearance and compare horizontal, vertical and turn rates with Dorayaki before setting limits.
 5. [ ] Verify the library roof against the PLATEAU mesh and plan the City Hall jump to it. Review both endpoints and the arc under the z22 display cap.
-6. [ ] Assess the six non-planar LOD2 buildings in the Sapporo sample. The fixed two-tile D archive passed byte checks and rendered in MapLibre. Review rejected faces before choosing LOD1 fallback or a triangulation policy. Confirm the dataset terms before sharing the archive.
-7. [ ] Reconcile docs and measurements as each scene is verified.
-8. [ ] Review all three scenes together and capture screenshots for review.
+6. [x] Extend Sapporo to nine meshes with whole-building LOD1 fallback. Verify the archive and compare to minimal MVT extrusion for the same building IDs. See E023.
+7. [x] Reconcile the Sapporo size comparison, cinematic route, homepage and architecture notes. See E026–E028.
+8. [ ] Review all Muroran scenes together, capture review screenshots, then open a PR. Start the xing 3D Tiles measurements when the manifest and content are accessible.
 
-**Stage 2 of 8.** The first route and framing pass for stage 3 is in place. The bounded conversion for stage 6 ran independently. The continuous terrain check and the six rejected Sapporo buildings are open.
+**Stage 8 of 8.** Sapporo expansion, matched MVT controls, recovered LOD2 geometry, cinematic Odori route, coastal palette and experiment notes are ready for review. Muroran's continuous route-clearance audit and the xing comparison continue as follow-up experiments.
 
 ## Pages review
 
 - [x] Check the landmark route in playback and load the railway and City Hall scenes.
-- [x] Keep the two-tile Sapporo sample as a local review page.
-- [ ] Review the Pages update in a PR to main. The checks for clearance, cab height and the library roof remain follow-up work.
+- [x] Add a downtown Sapporo entry to the landing page.
+- [x] Open [PR #3](https://github.com/hfu/murorantiles/pull/3) for the previous Pages update.
+- [x] Compare the central-to-south Sapporo sample with matched IDs and data zoom. See E026.
+- [x] Test a low, cinematic Odori Park route in the shared Sapporo viewer. See E027.
+- [ ] Compare Murorantiles Draco GLB tiles with PLATEAU 3D Tiles from Source Cooperative. Lock LOD, geographic intersection, content encoding, and delivered-byte accounting before drawing size conclusions. See E028.
+- [x] Review the wider Sapporo addition and linked route.
+- [ ] Review Muroran tour terrain clearance through continuous playback. Exact City Hall roof contact still needs data above z22.
 
 ## Later
 
-- [ ] Review the software bill of materials and the unpublished LinkedIn draft.
+- [ ] Budget texture transfer and browser decode after settling wider Sapporo coverage.
+- [x] Diagnose the 432 downtown Sapporo LOD2 fallbacks and retry with a stable plane. See E025.
+- [ ] Test viewport-based tile delivery before a full-city build.
+- [ ] Consider publishing the LinkedIn draft after review.
 - [ ] Enable GitHub integration **Pull requests: write** after the owner changes access.
+- [ ] Inspect the available `smartmaps/xing` Sapporo tilesets and start the matched 3D Tiles size study. Keep the first result separate from the A/MVT comparison.

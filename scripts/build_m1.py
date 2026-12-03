@@ -202,35 +202,47 @@ def face_points(rings: list[list[tuple[float, float, float]]]):
 
 
 def triangulate_face(rings: list[list[tuple[float, float, float]]]):
-    point_rings = [ring[:-1] for ring in rings]
-    points = face_points(point_rings)
-    exterior_points = point_rings[0]
-    p0 = exterior_points[0]
-    u_vec = next((tuple(p[i] - p0[i] for i in range(3)) for p in exterior_points[1:]
-                  if sum((p[i] - p0[i]) ** 2 for i in range(3)) > 1e-12), None)
+    p0 = rings[0][0]
+    delta_rings = [[tuple(p[i] - p0[i] for i in range(3)) for p in ring[:-1]] for ring in rings]
+    directions = delta_rings[0][1:]
+    u_vec = next((delta for delta in directions if dot(delta, delta) > 1e-12), None)
     if u_vec is None:
-        raise ValueError("degenerate LOD1 face")
-    u_len = math.sqrt(dot(u_vec, u_vec))
-    u = tuple(v / u_len for v in u_vec)
-    normal = None
-    for p in exterior_points[2:]:
-        n = cross(u_vec, tuple(p[i] - p0[i] for i in range(3)))
-        n_len = math.sqrt(dot(n, n))
-        if n_len > 1e-8:
-            normal = tuple(v / n_len for v in n)
-            break
+        raise ValueError("degenerate face")
+
+    def unit_normal(edge, others):
+        for delta in others:
+            normal = cross(edge, delta)
+            length = math.sqrt(dot(normal, normal))
+            if length > 1e-8:
+                return tuple(value / length for value in normal)
+        return None
+
+    deltas = face_points(delta_rings)
+    normal = unit_normal(u_vec, directions[1:])
     if normal is None:
-        raise ValueError("collinear LOD1 face")
-    v = cross(normal, u)
-    coords2 = [[(dot(tuple(p[i] - p0[i] for i in range(3)), u),
-                 dot(tuple(p[i] - p0[i] for i in range(3)), v)) for p in ring]
-               for ring in point_rings]
-    residual = max(abs(dot(tuple(p[i] - p0[i] for i in range(3)), normal)) for p in points)
+        raise ValueError("collinear face")
+    residual = max(abs(dot(delta, normal)) for delta in deltas)
     if residual > 0.02:
-        raise ValueError(f"non-planar LOD1 face; maximum residual {residual:.3f} m")
+        # The leading vertices can be nearly collinear along a long edge.
+        # Retry with a longer baseline and the largest triangle on that baseline.
+        u_vec = max(directions, key=lambda delta: dot(delta, delta))
+        normals = (cross(u_vec, delta) for delta in directions)
+        candidate = max(normals, key=lambda n: dot(n, n))
+        length = math.sqrt(dot(candidate, candidate))
+        if length > 1e-8:
+            normal = tuple(value / length for value in candidate)
+            residual = max(abs(dot(delta, normal)) for delta in deltas)
+        if residual > 0.02:
+            raise ValueError(f"non-planar face; maximum residual {residual:.3f} m")
+
+    length = math.sqrt(dot(u_vec, u_vec))
+    u = tuple(value / length for value in u_vec)
+    v = cross(normal, u)
+    coords2 = [[(dot(delta, u), dot(delta, v)) for delta in ring] for ring in delta_rings]
+    point_rings = [ring[:-1] for ring in rings]
     face2d = Polygon(coords2[0], coords2[1:])
     if face2d.is_empty or not face2d.is_valid or face2d.area <= 1e-10:
-        raise ValueError("invalid projected LOD1 face")
+        raise ValueError("invalid projected face")
     orientation = 1 if face2d.exterior.is_ccw else -1
     by_coord = {
         (round(x, 7), round(y, 7)): point
@@ -250,11 +262,11 @@ def triangulate_face(rings: list[list[tuple[float, float, float]]]):
             tri.reverse()
         faces.append(tri)
     if not faces:
-        raise ValueError("LOD1 face triangulation produced no triangles")
+        raise ValueError("face triangulation produced no triangles")
     covered_area = sum(triangle.area for triangle in triangulation.geoms)
     if not math.isclose(covered_area, face2d.area, rel_tol=1e-9, abs_tol=1e-8):
         raise ValueError(
-            f"LOD1 triangulation does not cover polygon: {covered_area:.9f} of {face2d.area:.9f} m²"
+            f"triangulation does not cover polygon: {covered_area:.9f} of {face2d.area:.9f} m²"
         )
     return faces
 
@@ -276,7 +288,7 @@ def main() -> None:
     parser.add_argument("--require-measured-height", action="store_true",
                         help="restrict buildings to M0's non-null measuredHeight population")
     parser.add_argument("--prefer-lod2", action="store_true",
-                        help="use an available LOD2 solid; use LOD1 when LOD2 is absent")
+                        help="prefer LOD2; fall back to the whole LOD1 solid if needed")
     parser.add_argument("--gltfpack", default="gltfpack",
                         help="gltfpack executable (e.g. PATH or an explicit path)")
     args = parser.parse_args()
@@ -315,8 +327,11 @@ def main() -> None:
             selected_tiles[zoom][ident] = tile_for(representative.x, representative.y, zoom)
         selected_anchors[ident] = (representative.x, representative.y)
 
+    del collection
     raw_buildings = {}
-    building_lods = {}
+    lod2_read_errors = {}
+    lod2_mesh_errors = {}
+    failed_ids = set()
     coordinate_set = set()
     stats = Counter()
     for source in inputs:
@@ -327,16 +342,25 @@ def main() -> None:
             if ident not in selected_ids:
                 element.clear()
                 continue
-            try:
-                lod = 2 if args.prefer_lod2 and element.find(f"{{{B}}}lod2Solid") is not None else 1
-                rings = read_solid(element, lod)
-                building_lods[ident] = lod
-                raw_buildings[ident] = rings
-                for ring in rings:
-                    coordinate_set.update(face_points(ring))
-                stats[f"source_buildings_with_lod{lod}"] += 1
-            except (ValueError, TypeError, OverflowError):
-                stats["geometry_failures"] += 1
+            if ident in raw_buildings or ident in failed_ids:
+                raise SystemExit(f"Duplicate selected building ID: {ident} in {source}")
+            candidates = {}
+            lods = (2, 1) if args.prefer_lod2 and element.find(f"{{{B}}}lod2Solid") is not None else (1,)
+            for lod in lods:
+                try:
+                    rings = read_solid(element, lod)
+                except (ValueError, TypeError, OverflowError) as error:
+                    if lod == 2:
+                        lod2_read_errors[ident] = str(error)
+                    continue
+                candidates[lod] = rings
+                for face in rings:
+                    coordinate_set.update(face_points(face))
+            if candidates:
+                raw_buildings[ident] = candidates
+                stats[f"source_buildings_with_lod{next(iter(candidates))}"] += 1
+            else:
+                failed_ids.add(ident)
             element.clear()
     stats["selected_buildings"] = len(selected_ids)
     stats["unreadable_solids"] = len(selected_ids) - len(raw_buildings)
@@ -345,26 +369,7 @@ def main() -> None:
     if not raw_buildings:
         raise SystemExit("No selected building solids found")
 
-    terrain_anchor_samples = [
-        {
-            "building_id": ident,
-            "lon": selected_anchors[ident][0],
-            "lat": selected_anchors[ident][1],
-            "base_z_m": min(point[2] for face in rings for point in face_points(face)),
-        }
-        for ident, rings in sorted(raw_buildings.items())
-    ]
-
     tiles = sorted({tile for owners in selected_tiles.values() for tile in owners.values()})
-    building_z_ranges = {
-        ident: (
-            min(point[2] for face in rings for point in face_points(face)),
-            max(point[2] for face in rings for point in face_points(face)),
-        )
-        for ident, rings in raw_buildings.items()
-    }
-    base_elevations = [low for low, _ in building_z_ranges.values()]
-    solid_heights = [high - low for low, high in building_z_ranges.values()]
     center_coords = {tile: tile_center(tile) + (0.0,) for tile in tiles}
     ordered_coords = sorted(coordinate_set)
     projection_started = time.perf_counter()
@@ -383,6 +388,8 @@ def main() -> None:
     outdir = args.output_dir
     outdir.mkdir(parents=True, exist_ok=True)
     tile_metrics = []
+    highest_lods = {}
+    max_zoom = max(zooms)
     conversion_started = time.perf_counter()
     for tile, buildings in sorted(tile_buildings.items()):
         z, x, y = tile
@@ -399,24 +406,28 @@ def main() -> None:
         face_count = 0
         buildings_written = 0
         lod_counts = Counter()
-        for ident, rings in buildings:
-            building_faces = []
-            try:
-                for face in rings:
-                    local_rings = []
-                    for ring in face:
-                        projected_ring = [projected[coord] for coord in ring]
-                        local_rings.append([
-                            ((x - origin[0]) * local_meter_scale,
-                             up - origin[2],
-                             -(y - origin[1]) * local_meter_scale)
-                            for x, y, up in projected_ring
-                        ])
-                    triangles = triangulate_face(local_rings)
-                    building_faces.extend(triangles)
-            except ValueError:
-                stats["geometry_failures"] += 1
+        for ident, candidates in buildings:
+            for lod, rings in candidates.items():
+                building_faces = []
+                try:
+                    for face in rings:
+                        local_rings = [
+                            [((x - origin[0]) * local_meter_scale, up - origin[2],
+                              -(y - origin[1]) * local_meter_scale)
+                             for x, y, up in (projected[coord] for coord in ring)]
+                            for ring in face
+                        ]
+                        building_faces.extend(triangulate_face(local_rings))
+                except ValueError as error:
+                    if lod == 2:
+                        lod2_mesh_errors.setdefault(ident, str(error))
+                    continue
+                break
+            else:
+                failed_ids.add(ident)
                 continue
+            if z == max_zoom:
+                highest_lods[ident] = lod
             for triangle in building_faces:
                 face = []
                 for east, up, south in triangle:
@@ -430,9 +441,9 @@ def main() -> None:
                 faces.append(face)
                 face_count += 1
             buildings_written += 1
-            lod_counts[building_lods[ident]] += 1
+            lod_counts[lod] += 1
         if not faces:
-            raise SystemExit(f"No valid building faces were written for tile {tile}")
+            continue
         with obj_path.open("w", encoding="ascii") as obj:
             obj.write("# MuroranTiles M1 input mesh; coordinates are tile-local metres\n")
             for vx, vy, vz in vertices:
@@ -448,6 +459,19 @@ def main() -> None:
             "glb_sha256": hashlib.sha256(glb_path.read_bytes()).hexdigest(),
         })
     conversion_seconds = time.perf_counter() - conversion_started
+    if not highest_lods:
+        raise SystemExit(f"No valid buildings at data z{max_zoom}")
+    terrain_anchor_samples = []
+    base_elevations = []
+    solid_heights = []
+    for ident, lod in sorted(highest_lods.items()):
+        elevations = [point[2] for face in raw_buildings[ident][lod] for point in face_points(face)]
+        low, high = min(elevations), max(elevations)
+        base_elevations.append(low)
+        solid_heights.append(high - low)
+        terrain_anchor_samples.append({"building_id": ident, "lon": selected_anchors[ident][0],
+                                       "lat": selected_anchors[ident][1], "base_z_m": low})
+    lod2_errors = lod2_read_errors | lod2_mesh_errors
     sizes = [row["glb_bytes"] for row in tile_metrics]
     ordered_sizes = sorted(sizes)
     zoom_metrics = []
@@ -476,7 +500,10 @@ def main() -> None:
         "selected_buildings": stats["selected_buildings"],
         "buildings_with_lod1": stats["source_buildings_with_lod1"],
         "buildings_with_lod2": stats["source_buildings_with_lod2"],
-        "unreadable_solids": stats["unreadable_solids"], "geometry_failures": stats["geometry_failures"],
+        "unreadable_solids": stats["unreadable_solids"], "geometry_failures": len(failed_ids),
+        "rendered_buildings_by_lod_at_max_zoom": dict(Counter(highest_lods.values())),
+        "lod2_fallback_at_max_zoom": sum(highest_lods.get(ident) == 1 for ident in lod2_errors),
+        "lod2_rejected_buildings": lod2_errors,
         **({"missing_lod1": stats["unreadable_solids"]} if not args.prefer_lod2 else {}),
         "missing_m0_measuredHeight": missing_measured_height,
         "excluded_missing_m0_measuredHeight": excluded_missing_measured_height,

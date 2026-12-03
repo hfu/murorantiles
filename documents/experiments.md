@@ -2,6 +2,8 @@
 
 Record measured results, including failed attempts. Do not replace measurements with estimates without labelling them.
 
+Entries record the state at the time of each run. See [README](../README.md), [Architecture](architecture.md), and [Decisions](decisions.md) for the current setup. E023 is the current Sapporo size comparison.
+
 ## E000 — Initial testbed assessment
 
 **Date:** 2026-12-01
@@ -45,7 +47,7 @@ No local conversion or rendering measurements have been made yet.
 
 ### Source data and terms
 
-- Dataset: 3D都市モデル（Project PLATEAU）室蘭市（2022年度）, CityGML v4, 3D都市モデル標準製品仕様書第4.1版.
+- Dataset: Project PLATEAU 3D city model, Muroran FY2022, CityGML v4, product specification 4.1.
 - Dataset page: https://www.geospatial.jp/ckan/dataset/plateau-01205-muroran-shi-2022
 - Official CityGML ZIP URL: https://assets.cms.plateau.reearth.io/assets/ab/da35f0-8c55-43d1-ad9e-1689bbc084a8/01205_muroran-shi_city_2022_citygml_4_op.zip
 - Catalog-reported full ZIP size: 238,403,680 bytes. The full ZIP was deliberately not downloaded, so its SHA-256 is **not measured**. The official catalog/API does not publish a checksum.
@@ -423,7 +425,7 @@ Open `http://127.0.0.1:8000/docs/abcd.html` and switch between D and A. D reads 
 
 ### Source and fixed scope
 
-- Dataset: 3D都市モデル（Project PLATEAU）室蘭市（2022年度）, CityGML v4, 3D都市モデル標準製品仕様書第4.1版. Official archive: https://assets.cms.plateau.reearth.io/assets/ab/da35f0-8c55-43d1-ad9e-1689bbc084a8/01205_muroran-shi_city_2022_citygml_4_op.zip
+- Dataset: Project PLATEAU 3D city model, Muroran FY2022, CityGML v4, product specification 4.1. Official archive: https://assets.cms.plateau.reearth.io/assets/ab/da35f0-8c55-43d1-ad9e-1689bbc084a8/01205_muroran-shi_city_2022_citygml_4_op.zip
 - Catalog/HTTP archive size: 238,403,688 B. HTTP ETag observed: 75435cd753235c13bda4f48e194df54e (not a cryptographic checksum). Full archive SHA-256 was not measured.
 - The ZIP central directory has 312 entries, including 100 building GML files. The fetch script used HTTP Range requests to obtain only udx/bldg/*_bldg_6697_op.gml; it transferred 22,778,095 B, extracted 508,426,846 B, and validated each selected member's ZIP CRC and uncompressed size. No full archive download was needed.
 - Building GML aggregate SHA-256: 260aaf0bfa2edd66b8933d0491aa070083127834652c099bdef5c80336f22b2d. All inspected srsName values were EPSG:6697. No vertical datum correction was applied.
@@ -690,3 +692,137 @@ pmtiles verify build/sapporo-sample/sapporo-sample.pmtiles
 ```
 
 Put gltfpack and gltf-pipeline on PATH or pass their paths explicitly. A local copy of the Muroran viewer pointed at this archive and manifest. At display z17.5 it reused both z16 tiles and rendered the LOD2 buildings near Shiseikan Elementary School. The browser reported 13.88 KiB transferred and 0.096 s for parsing plus Draco decoding in one run. The sample is local. Citywide coverage and a matched MVT size comparison were not measured. Dataset terms still need confirmation before sharing the archive.
+
+## E023 — Downtown Sapporo and the matched MVT control
+
+**Date:** 2026-12-04
+
+The FY2020 CityGML v4 / spec 4.1 building sample uses nine official PLATEAU distribution meshes. The bounds are `[141.324, 43.041, 141.363, 43.067]` and the data zoom is z16. Four meshes have catalog maximum LOD2. The files total **293,088,447 B** after expansion. The combined M1 input digest is `16772f07779003158b9cf12e4d496b9b53b950441791536d54c0711a6aaef924`. The [official dataset entry on e-Gov](https://data.e-gov.go.jp/data/dataset/mlit_20211007_0032/resource/905c6bdf-ca3d-4e30-b6b1-c9f44deb3843) lists the Government Standard Terms of Use, version 2.0.
+
+The converter kept the 0.02 m face-planarity check and used complete LOD1 solids when LOD2 failed. The 85-building E022 sample now renders all 85 buildings, with six LOD1 fallbacks. The four GLBs for the 261-building Muroran LOD1 check matched their earlier SHA-256 hashes. In the wider Sapporo run, all **14,067** selected buildings yielded meshes. It rendered **822 LOD2** and **13,245 LOD1**, including **432 LOD1 fallbacks** from LOD2. Selection still requires an eligible LOD0 footprint. These counts do not measure all buildings in the source or city.
+
+| Representation | PMTiles bytes | Payload bytes | Median / P95 / max tile bytes |
+| --- | ---: | ---: | ---: |
+| D, Draco GLB | 956,192 | 955,616 | 17,920 / 31,512 / 43,056 |
+| A, MVT height and base elevation | 539,180 | 537,626 | 9,667 / 19,813 / 20,275 |
+| A, MVT with ID and anchor fields | 944,741 | 941,499 | 16,870 / 35,939 / 36,575 |
+
+All three have the same 55 XYZ addresses. The MVT controls use the same building IDs and LOD0 outlines. Their extrusion height is the extent of the solid selected for D. Their base elevation is the same solid's minimum Z. Tippecanoe encodes gzip MVT with extent 4096 and retains all matched IDs in the control that carries IDs. It emits 16,093 tile features, including boundary copies and pieces. D assigns a complete building to its owner tile and stores Draco GLB at 14 position bits. PMTiles validation passed. D payloads matched their source GLBs byte for byte.
+
+D is **77.3% larger** than lean MVT and **1.2% larger** than MVT with ID and anchor fields. Lean MVT is smaller in all 55 corresponding tiles, including tiles with only LOD1 buildings. Draco reduces the original GLB payload from 5,213,296 B to 955,616 B (**81.7%**). MVT encodes a footprint extrusion. D carries the roof and wall geometry of the chosen solid. The size comparison depends on both geometry and attributes.
+
+CityGML through plain GLB took 55.89 s wall time with maximum resident size 525,697,024 B. Draco encoding took 16.068 s and D packaging 0.066 s. Lean MVT took 15.36 s wall time including extraction, 0.865 s for Tippecanoe and 0.036 s for PMTiles conversion. Build tools match E022, with Tippecanoe 2.79.0 for MVT. The D archive SHA-256 is `a8a8f4f41aa1ca66b2d173560471309b1ead4ee986e11c60e77184a7190ad6cb`.
+
+### Reproduce
+
+Use the E022 Python and GLB tools on PATH or pass their paths. Set `work` to a volume with room for the input and intermediates. Use a fresh output directory for a new run.
+
+```sh
+work=/Volumes/dorayaki/murorantiles-sapporo-trial
+python3 scripts/fetch_sapporo_buildings.py --output "$work/gml" \
+  64414256 64414257 64414258 64414266 64414267 64414268 64414276 64414277 64414278
+python3 scripts/build_m1.py --input "$work/gml" --bbox 141.324 43.041 141.363 43.067 \
+  --zooms 16 --prefer-lod2 --output-dir "$work/m1"
+python3 scripts/build_m2.py --input-dir "$work/m1" --output-dir "$work/d" --variants D
+python3 scripts/package_m2_pmtiles.py --input-dir "$work/d/D" --metrics "$work/d/metrics.json" \
+  --m1-metrics "$work/m1/metrics.json" --output "$work/sapporo-wide.pmtiles" \
+  --data-manifest "$work/sapporo-wide-data.json"
+python3 scripts/build_m2_matched_mvt.py --input "$work/gml" --bbox 141.324 43.041 141.363 43.067 \
+  --zoom 16 --match-m1-metrics "$work/m1/metrics.json" --minimal-properties \
+  --output-dir "$work/mvt-minimal"
+```
+
+Omit `--minimal-properties` and use another output directory for the ID and anchor control. Copy the verified D archive and index to `docs/sapporo-sample/` for the linked demonstration. Keep inputs and intermediate files in the work directory. Textures, citywide coverage and sustained browser frame rate remain open.
+
+
+## E024 — Browser review of Sapporo and live tour speed
+
+**Date:** 2026-12-04
+
+The Sapporo link on the index opened the shared viewer at display z15.5. It read 55 z16 tiles and rendered the buildings around Odori and Susukino. The stats line reported 933.22 KiB of GLB payload and 0.183 s for parsing plus Draco decoding in this run.
+
+The tour used to convert the selected speed into a fixed duration at the start. The shared animation loop now reads the speed as it advances each frame. In one continuous landmark playback, the 0–1000 slider advanced 12, 25 and 49 ticks over windows of about 2.2 s at 1×, 2× and 4×. The City Hall scene also reached the plaza at 4×.
+
+The railway camera uses the existing route vertices. The surface view starts at a target of 10 m above DEM and a pitch of 73 degrees. Tunnel and bridge sections use higher targets. Browser checks showed a low view at the route start and an Above tunnel label around 80%. These observations do not establish clearance along the whole flight.
+
+## E025 — Sapporo LOD2 plane check
+
+**Date:** 2026-12-04
+
+Replayed the original E023 converter on all 45,768 LOD2 faces of the 432 fallback buildings. The first error was a reported non-planar face in 430 buildings and a collinear triangle in two. Counting all faces within those buildings, the converter reported 1,321 non-planar faces and two collinear faces.
+
+The original check uses the first acceptable cross product from vertices near the start of the exterior ring. When those vertices lie almost along an edge, tiny coordinate differences can point the resulting normal away from the actual plane. For the first rejected face of each of the 430 buildings, the original cross product was at least 1,000 times smaller than the one from a longer baseline and the largest triangle anchored on that baseline. The original first-face residual ranged from 0.024 to 47.134 m, with a median of 1.788 m.
+
+As an independent check, subtract the vertex centroid and use the last right singular vector as the normal of a least-squares plane. Repeat in both the tile-local projected frame and a local affine metre frame from the source longitude, latitude and height. For the 1,321 faces reported as non-planar, maximum residuals were 0.118 mm and 0.122 mm respectively. Both are far below the 20 mm limit. The two remaining triangles from mesh 64414268 have no usable area: `01100-bldg-648346` has three distinct elevations at one horizontal coordinate, and `01100-bldg-345946` has an almost collinear horizontal triangle at one elevation.
+
+The revised check retries only when the first residual exceeds 20 mm. It keeps the first exterior point, uses the farthest exterior point to set the baseline, and chooses the third point with the largest cross product. It retains the 20 mm limit, source vertices, and the existing triangulation checks. The two true degeneracies still fall back as whole buildings.
+
+| E023 sample rebuilt at z16 | Original plane | Stable retry |
+| --- | ---: | ---: |
+| LOD2 buildings | 822 | 1,252 |
+| LOD1 buildings | 13,245 | 12,815 |
+| LOD2 failures that fell back | 432 | 2 |
+| D PMTiles bytes | 956,192 | 1,137,787 |
+| D payload median / P95 / max | 17,920 / 31,512 / 43,056 B | 19,312 / 50,192 / 71,552 B |
+
+The selected IDs and 55 XYZ addresses were identical. The new archive is 19.0% larger with the additional LOD2 detail. The packaging check matched all 55 GLBs byte for byte. This is a new geometry mix, separate from the old A/D comparison. The four Muroran regression GLBs matched their previous hashes. The Pages downtown sample still uses its original E023 archive.
+
+The homepage copy dropped from 244 to 164 visible words. Its two map links and source credits remain.
+
+## E026 — Central-to-south Sapporo size comparison
+
+**Date:** 2026-12-04
+
+Extended the Sapporo sample south to include the central city and the Makomanai area. The fixed WGS84 bounds are `[141.324, 42.974, 141.363, 43.067]`, at data zoom z16. The 33-mesh set includes 29 meshes with LOD1 and four with LOD2. Expanded CityGML is 639,450,815 B; combined source digest `ef16ae1b91950214528f457eb3aea1051a1525246652608b3f03b14cb012f805`. This is a corridor sample, not all Sapporo.
+
+The revised stable-plane converter selected **42,006** buildings: **1,252 LOD2** and **40,754 LOD1**, including two genuine degenerate LOD2 fallbacks. Missing heights: 0. The matched MVT control carried the same building IDs and source outlines. MVT boundary clipping can split and copy features, so its feature count is 47,952 rather than 42,006.
+
+| Representation | PMTiles archive | Tile payload | Tiles | Median / P95 / max tile |
+| --- | ---: | ---: | ---: | ---: |
+| D, quantized Draco GLB | 2,620,621 B (2.50 MiB) | 2,619,768 B | 173 | 13,712 / 31,432 / 71,552 B |
+| A, minimal height + base MVT | 1,528,268 B (1.46 MiB) | 1,526,403 B | 177 | 8,143 / 18,999 / 21,719 B |
+| A, ID + anchor MVT | 2,731,393 B (2.60 MiB) | 2,727,792 B | 177 | 14,339 / 34,565 / 39,474 B |
+
+Against minimal MVT, D is **71.5% larger**. Against the older MVT property set, D is **4.1% smaller**. The minimal MVT is smaller in every corresponding tile. All 173 D tile addresses exist in both MVT controls; A has four additional southern boundary tiles. D stores complete LOD1/LOD2 surfaces. A extrudes LOD0 outlines and stores only measured height and base elevation; neither size is a like-for-like geometry representation. The result rejects a blanket claim that D beats MVT on bytes. It also shows that even a small property schema changes the relative result substantially.
+
+The corridor payload divided into downtown / middle / south was 1,170,864 / 509,040 / 939,864 B for D and 565,648 / 329,989 / 630,766 B for minimal MVT. Ratios were 2.070 / 1.543 / 1.490. These zones differ in building mix and LOD; they are descriptive, not a controlled urban-density experiment.
+
+M1 plus D generation took 119.62 s wall time; peak RSS was 974,684,160 B. Draco encoding took 52.394 s. MVT extraction and build took 39.58 s; Tippecanoe 2.033 s; PMTiles packaging 0.132 s. D PMTiles verification passed, and the archived tile bytes matched all 173 GLBs. The browser sample rendered all 173 z16 tiles. In one review it transferred 2.50 MiB and parsed plus decoded Draco in 0.275 s. GPU upload and sustained frame rate remain unmeasured.
+
+The reproducible commands and source mesh list are in the work log used for this build; the archived metrics are under `/Volumes/dorayaki/murorantiles-sapporo-trial/central-south/`. Inputs and generated archives remain outside Git. A local review page is generated at `build/sapporo-central-south/review.html` after running the commands and copying the verified archive plus index.
+
+## E027 — Sapporo cinematic route and coastal style
+
+**Date:** 2026-12-04
+
+The shared viewer offers a single west-to-east camera run through the built-up axis of Odori Park. It descends from a high approach to a low, oblique pass between the surrounding buildings, pans gently across the park, then climbs to reveal more of the central city. The checked line runs from `[141.33800, 43.05884]` to `[141.35500, 43.06096]` (about 1.40 km). Playback takes 85 s at 1×; the existing speed control adjusts it live. At 4× it completed in the browser. The local sample review is linked from the index and uses the same route controls as Muroran.
+
+The route was compared against the broader 42,006-building solids and eight GSI elevation samples. The two footprint intersections had a maximum roof top of 25.0 m; within 10 m of the line the maximum was also 25.0 m. Ground samples along the axis were 17.7–20.4 m. The eye plan uses about 28 m minimum clearance over ground at the low pass, or roughly 46–48 m absolute elevation at sampled midpoints. This is a sampled clearance check, not a continuous guarantee; trees, unmodelled structures and DEM gaps remain possible. The final rise provides a city reveal near the TV Tower area; the tower itself is not guaranteed to exist in the selected building data.
+
+The longer Makomanai-to-Nakajima hillside route, Maruyama/Hokkaido Shrine, Tsukisamu Park, Moere Park and Ishikari Bay remain later scenes. Several are outside the loaded 33-mesh corridor and need more 3D coverage before they can be planned with the same evidence. A roof landing remains a separate, higher-zoom problem.
+
+The same viewer now keeps the Dorayaki-derived dark blue water fill visible through overzoom and sets a dark blue sky. The harbor color was visually checked at display z15.5 and z22; the sky was checked at pitch 75 degrees. Source palette reference: [Dorayaki main.ts](https://github.com/dwg7/dorayaki/blob/d63dfcf9e0c6e24e55c7534c56492ef788944938/demo/src/main.ts#L382-L412).
+
+## E028 — Planned comparison with PLATEAU 3D Tiles
+
+**Status:** Started; the matching method and first candidate are being established. No comparative result yet.
+
+The [Source Cooperative `smartmaps/xing` catalog](https://source.coop/smartmaps/xing) is public and describes PLATEAU vector and 3D Tiles. Its contents include FY2020 Sapporo building sets by ward and LOD. The Chuo Ward LOD1 and LOD2 sets are candidate inputs near the current sample. Indexed catalog entries show legacy `.b3dm` content in at least some of the LOD2 sets. This is an existing 3D Tiles distribution, not evidence that its package is current or directly comparable.
+
+### Question
+
+For the same geography and useful visual detail, how many bytes must a client request to display PLATEAU buildings from D/PMTiles versus the available 3D Tiles tileset? Compare both total archive/catalog footprint and bytes actually requested for fixed camera views. Report rendering/decode separately; do not compare only one whole-city archive to one adaptive request.
+
+### Protocol
+
+1. Inspect the catalog’s tileset JSON, asset/version, `geometricError`, refinement mode, content URIs, bounding volumes, tile formats (`b3dm`, `i3dm`, `glb`, or other), compression, and source/license statements. Fetch only the manifest and a small number of intersecting content files first. Record URL, modification date, content length, and SHA-256 for every downloaded object. Verify format by reading actual bytes.
+2. Use the FY2020 Sapporo data and the central z16 corridor as the primary comparison. Determine the exact intersection between the xing tileset and `[141.324, 42.974, 141.363, 43.067]`. Do not infer equal building populations from matching place names. Where source IDs or outlines permit, quantify matching coverage. If the xing set has no exact bounded subset, report its full ward size separately and use fixed-view request measurements as the primary comparison.
+3. Preserve D’s existing Draco/PMTiles result and the two MVT controls as separate baselines. For 3D Tiles, count the complete tileset’s reachable content bytes and measure cold-cache request bytes for at least three recorded camera states: wide overview, low Odori pass, and close building view. Fix screen size, camera, target detail/visual error, network cache state and compression accounting. Record both compressed transfer bytes (HTTP content encoding included as served) and uncompressed object bytes; avoid double-counting shared resources.
+4. Validate that compared content actually renders and note loader support. The catalog’s `.b3dm` data may use legacy `BATCH_LENGTH` / batch-table semantics or embedded glTF extensions; inspect before selecting a client. Do not convert the 3D Tiles set to MuroranTiles as the comparison method, since that would erase the distribution overhead being measured.
+5. Report archive and request bytes, number of requests, tile/content counts, LOD/detail, geometry population where recoverable, build and decode time where measurable, and a concise limitations section. Keep licensing/attribution distinct from project software licensing.
+
+### First checkpoint — catalog inspection
+
+The public catalog lists Chuo Ward LOD1, LOD2, LOD2 without textures, LOD3 and LOD4 building products for Sapporo City FY2020. Search-indexed Source Cooperative object pages confirm `.b3dm` content in Sapporo sets. For example, the Chuo LOD3 catalog lists `data100.b3dm` at 5.62 MB and `data111.b3dm` at 2.15 MB. These individual objects establish that a single delivered 3D Tiles content file can exceed the full 2.50 MiB corridor D archive, but they are **not a matched size comparison**: their bounds, LOD and selected geometry have not been matched. Indexed listings also report the Chuo LOD4 `tileset.json` as 3.82 MB; this unusual manifest size itself warrants inspection before interpreting the set.
+
+The execution host cannot resolve `data.source.coop` in its restricted network environment, so no manifest or binary object has yet been downloaded or byte-inspected. The browser-search index is the source for the object names and advertised sizes above. Next, obtain the Chuo LOD1/LOD2 manifest and the smallest intersecting content through an HTTP-capable environment; record direct response headers and hashes. Then compute intersection against the central sample and compare fixed-view request bytes. Do not download an entire ward until the true asset inventory and total size are known.

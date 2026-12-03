@@ -23,6 +23,10 @@ def version(command: list[str]) -> str:
     return (result.stdout or result.stderr).strip().splitlines()[0]
 
 
+def manifest_path(path: Path) -> str:
+    return str(path.relative_to(ROOT)) if path.is_relative_to(ROOT) else str(path)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--input-dir", type=Path, default=M1_DIR)
@@ -92,7 +96,7 @@ def main() -> None:
             path = {"B": out_b, "C": out_c, "D": out_d}[variant]
             variants[variant].append({
                 "zxy": [int(v) for v in relative.with_suffix("").parts[-3:]],
-                "path": str(path.relative_to(ROOT)),
+                "path": manifest_path(path),
                 "bytes": path.stat().st_size,
                 "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
             })
@@ -115,7 +119,7 @@ def main() -> None:
     metrics = {
         "experiment": "MuroranTiles GLB payload build",
         "status": "GLB payloads generated; PMTiles packaging and browser rendering are separate steps",
-        "input_m1_metrics": str((args.input_dir / "metrics.json").relative_to(ROOT)),
+        "input_m1_metrics": manifest_path(args.input_dir / "metrics.json"),
         "B_C_D": summary,
         "terrain_anchor_samples": m1.get("terrain_anchor_samples", []),
         "tools": {},

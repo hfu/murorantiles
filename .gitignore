@@ -5,3 +5,5 @@
 !docs/*.pmtiles
 __pycache__/
 *.py[cod]
+
+!docs/sapporo-sample/sapporo-wide.pmtiles

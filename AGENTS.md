@@ -41,6 +41,10 @@ This is an experiment, not a standard. Prefer a working, measurable implementati
 - **M3 — PMTiles GLB archive:** store GLB bytes directly in PMTiles tiles and read them by z/x/y with HTTP Range Requests.
 - **M4 — Browser renderer:** render GLB tiles in a MapLibre custom layer, using an established glTF renderer.
 
+## Language
+
+Use simple English in the site, project docs, code comments, and commit messages. Keep official names, identifiers, and source quotations as given.
+
 ## Working style
 
 Use short prototype-measure-review loops. Avoid building a generic framework before the Muroran case works. When a result changes a decision, update the decision log and the relevant implementation/documentation in the same change.

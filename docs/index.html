@@ -10,50 +10,51 @@
     body { margin: 0; min-height: 100vh; color: #f1f1e9; background:
       radial-gradient(ellipse at 78% 3%, #9a583b 0, transparent 35%), #111815; }
     main { width: min(900px, calc(100% - 40px)); margin: 0 auto; padding: 11vh 0 56px; }
-    .eyebrow { color: #e2ad6e; letter-spacing: .16em; text-transform: uppercase; font-size: 11px; }
-    h1 { margin: 9px 0 0; font-size: clamp(42px, 8vw, 76px); line-height: 1; letter-spacing: -.055em; }
+    h1 { margin: 0; font-size: clamp(42px, 8vw, 76px); line-height: 1; letter-spacing: -.055em; }
     .tagline { margin-top: 15px; color: #f0c27f; font-size: clamp(18px, 3vw, 24px); }
     .lead { max-width: 62ch; margin-top: 24px; color: #d0d3c9; font-size: 18px; }
-    .map-link { display: inline-flex; align-items: center; gap: 10px; margin: 22px 0 38px; padding: 12px 18px;
+    .maps { display: flex; flex-wrap: wrap; gap: 10px; margin: 22px 0 38px; }
+    .map-link { display: inline-flex; align-items: center; gap: 10px; padding: 12px 18px;
       border: 1px solid #f0c27f70; border-radius: 9px; color: #161811; background: #eab969;
       text-decoration: none; font-weight: 700; box-shadow: 0 6px 24px #0005; }
     .map-link:hover { background: #ffdc97; }
+    .map-link.sapporo { color: #e2eaf5; border-color: #a3b9d280; background: #2b4057; }
+    .map-link.sapporo:hover { background: #3e5b78; }
     .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 0 0 34px; }
     .fact { padding: 14px; border: 1px solid #ffffff20; border-radius: 10px; background: #ffffff09; }
     .fact strong { display: block; color: #f0c27f; font-size: 20px; font-variant-numeric: tabular-nums; }
     .fact span { color: #aeb9b0; font-size: 12px; }
     h2 { margin: 26px 0 6px; font-size: 17px; }
     p { max-width: 68ch; color: #bdc7be; }
-    code { color: #f0c27f; }
     footer { margin-top: 42px; border-top: 1px solid #ffffff1c; padding-top: 15px; color: #9da89f; font-size: 12px; }
-    footer a { color: #e2ad6e; }
+    p a, footer a { color: #e2ad6e; }
   </style>
 </head>
 <body>
   <main>
-    <div class="eyebrow">Muroran · Hokkaido · PLATEAU</div>
     <h1>MuroranTiles</h1>
     <div class="tagline">Compact 3D buildings in everyday map tiles.</div>
-    <p class="lead">We turn Muroran buildings into Draco-compressed GLB tiles. PMTiles serves them by ordinary XYZ address. MapLibre shows the whole city. No 3D tile server is needed.</p>
-    <a class="map-link" href="./citywide.html">Explore Muroran <span aria-hidden="true">↗</span></a>
+    <p class="lead">Experimental Draco-compressed GLB tiles. PMTiles serves them by ordinary XYZ address. MapLibre shows the whole city.</p>
+    <nav class="maps" aria-label="3D maps">
+      <a class="map-link" href="./citywide.html">Explore Muroran <span aria-hidden="true">↗</span></a>
+      <a class="map-link sapporo" href="./sapporo-sample/review.html">Sapporo Murorantiles <span aria-hidden="true">↗</span></a>
+    </nav>
     <section class="facts" aria-label="Muroran D prototype measurements">
       <div class="fact"><strong>55,906</strong><span>LOD1 buildings</span></div>
       <div class="fact"><strong>8.34 MiB</strong><span>z13–16 PMTiles</span></div>
       <div class="fact"><strong>0.12 px</strong><span>z16 quantization bound at display z18</span></div>
     </section>
     <h2>The proposal</h2>
-    <p>We convert PLATEAU LOD1 buildings to Draco GLB tiles. PMTiles keeps standard XYZ addresses. Each GLB carries shape and placement, with no building attributes.</p>
-    <p>Display zoom and data zoom are separate. Buildings fade in from z13 to z13.8. Data tiers run from z13 to z16. Above z16, the viewer reuses z16. Below z13, bvmap supplies the 2D map. The z12 control stays in the experiment record, outside the product archive.</p>
-    <p>The display cap is z22. The data cap is z16. Overzoom adds no geometry detail. Fly over the steelworks, Tsukiji and Muroran Station toward Cape Chikyu. The URL hash stores the map view.</p>
-    <h2>Built on common formats</h2>
-    <p>The archive is PMTiles v3. Each tile is a standard glTF 2.0 GLB with Draco compression. A small MapLibre custom layer draws it. The same GLBs may work in Cesium, but that path is not tested.</p>
+    <p>GLB tiles carry building shape and placement. The MapLibre layer reads standard glTF 2.0 meshes from PMTiles v3.</p>
+    <p>Muroran buildings fade in from z13 to z13.8. The map reuses z16 data through z22. Below z13, bvmap shows the 2D map.</p>
+    <p>Fly from the steelworks through Tsukiji and Muroran Station toward Cape Chikyu. The URL stores the map view.</p>
+    <p>The Sapporo demo covers nine downtown meshes and 14,067 buildings. It uses LOD2 where the geometry passes validation and LOD1 elsewhere. The archive contains 55 tiles at data zoom 16.</p>
     <h2>Data and license</h2>
-    <p>Building data: MLIT PLATEAU, Muroran City, FY2022. PLATEAU terms and attribution are separate from this project's software license.</p>
+    <p>Building data from MLIT Project PLATEAU. <a href="https://www.geospatial.jp/ckan/dataset/plateau-01205-muroran-shi-2022">Muroran FY2022</a> and <a href="https://data.e-gov.go.jp/data/dataset/mlit_20211007_0032/resource/905c6bdf-ca3d-4e30-b6b1-c9f44deb3843">Sapporo FY2020</a>, converted to Draco GLB.</p>
     <footer>
       <a href="https://github.com/hfu/murorantiles">Source and experiment log</a>
       · Project materials: CC0 1.0
       · PLATEAU source data: attribution required
-      · MuroranTiles is an experiment, not a standard
     </footer>
   </main>
 </body>
