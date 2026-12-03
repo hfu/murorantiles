@@ -803,11 +803,32 @@ The longer Makomanai-to-Nakajima hillside route, Maruyama/Hokkaido Shrine, Tsuki
 
 The same viewer now keeps the Dorayaki-derived dark blue water fill visible through overzoom and sets a dark blue sky. The harbor color was visually checked at display z15.5 and z22; the sky was checked at pitch 75 degrees. Source palette reference: [Dorayaki main.ts](https://github.com/dwg7/dorayaki/blob/d63dfcf9e0c6e24e55c7534c56492ef788944938/demo/src/main.ts#L382-L412).
 
-## E028 — Planned comparison with PLATEAU 3D Tiles
+## E028 — Initial comparison with PLATEAU 3D Tiles
 
-**Status:** Started; the matching method and first candidate are being established. No comparative result yet.
+**Status:** Started; one small, spatially matched delivery sample has been measured. A source-version mismatch keeps it preliminary.
 
 The [Source Cooperative `smartmaps/xing` catalog](https://source.coop/smartmaps/xing) is public and describes PLATEAU vector and 3D Tiles. Its contents include FY2020 Sapporo building sets by ward and LOD. The Chuo Ward LOD1 and LOD2 sets are candidate inputs near the current sample. Indexed catalog entries show legacy `.b3dm` content in at least some of the LOD2 sets. This is an existing 3D Tiles distribution, not evidence that its package is current or directly comparable.
+
+The catalog README says its selection is limited to **PLATEAU Standard Product Specification V3**. The current Sapporo D and MVT builds use the FY2020 4.1 product-specification input. Treat the xing results as a delivery-format sample until the same source vintage can be matched or the geometry differences are measured.
+
+### Initial Odori sample
+
+The Chuo LOD1 manifest is 107,657 B, has a SHA-256 of `b5fd603c793e788c9561da9d13476ef8e76fccedfa2476c0679933c034bbb96c`, asset version 1.0, and root refinement `REPLACE`. It describes 176 B3DM contents, depths 0–4, with geographic regions encoded in radians. Its root bounds are approximately `[141.248324, 43.013274, 141.388400, 43.084479]`. The manifest and the three smallest final content tiles intersecting the west-to-east Odori camera line were enough to start. No ward-wide payload was downloaded.
+
+The three intersecting final tile regions are from the Chuo FY2020 LOD1 set. They contain 1,056 unique `gml_id` values in their B3DM batch tables. The exact downloaded object sizes and hashes are:
+
+| Content | B3DM bytes | Batch features | Embedded GLB bytes | SHA-256 |
+| --- | ---: | ---: | ---: | --- |
+| `data27.b3dm` | 3,437,548 | 449 | 1,708,748 | `7ced44ff39aeb4ffd7b6284867135714c72b649115adeea790f8bbcc563013bc` |
+| `data36.b3dm` | 2,552,336 | 315 | 1,391,808 | `d8051c23900cd9bd1cc58c22503985c8e83ace02db39680efd41fda4e3343728` |
+| `data37.b3dm` | 1,821,368 | 292 | 769,824 | `532dc21b664e43ca85ff87fa9833a54d2ad01b5a21ce82b36bb63c8c6703f314` |
+| **Total** | **7,811,252** | **1,056** | **3,870,380** | — |
+
+All three are B3DM version 1 containing GLB. Each embedded GLB requires `KHR_draco_mesh_compression` and `CESIUM_RTC`. The batch table includes GML IDs and building attributes such as class, use, construction year, measured height and storeys. The B3DM container and tables add 3,940,872 B to these three embedded GLBs.
+
+For a geographic cross-check only, the union of these three final tile regions intersects 12 z16 D tile addresses in the existing Sapporo corridor archive. Those D tile payloads total **350,744 B** and contain **2,213 buildings**, of which 801 are LOD2. This apparent result is striking: the D payload is 95.5% smaller despite nearly twice as many buildings and some higher-LOD geometry. It is not yet a controlled win. The D tiles cover about twice the land area because XYZ tile edges do not align with the 3D Tiles regions; IDs do not match across source vintages; D mixes LOD1 and LOD2; and xing carries per-building batch metadata that D omits. The 3.87 MB embedded-GLB subtotal also shows the embedded geometry alone is larger than the complete corridor D comparison, but those population and area caveats still apply.
+
+HTTP HEAD reported object sizes of 3,437,548 / 2,552,336 / 1,821,368 B and last-modified dates on 2024-11-21. The downloaded bytes matched B3DM version and declared length. Content SHA-256 values are above. Manifest, tiles and temporary audit outputs are in `/tmp/xing-chuo-lod1/`; none are tracked in Git. Source pages: [Chuo LOD1 tileset](https://source.coop/smartmaps/xing/01100_sapporo-shi_city_2020_citygml_6_op_bldg_3dtiles_01101_chuo-ku_lod1/tileset.json), [data27](https://source.coop/smartmaps/xing/01100_sapporo-shi_city_2020_citygml_6_op_bldg_3dtiles_01101_chuo-ku_lod1/data/data27.b3dm), [data36](https://source.coop/smartmaps/xing/01100_sapporo-shi_city_2020_citygml_6_op_bldg_3dtiles_01101_chuo-ku_lod1/data/data36.b3dm), and [data37](https://source.coop/smartmaps/xing/01100_sapporo-shi_city_2020_citygml_6_op_bldg_3dtiles_01101_chuo-ku_lod1/data/data37.b3dm).
 
 ### Question
 
@@ -825,4 +846,4 @@ For the same geography and useful visual detail, how many bytes must a client re
 
 The public catalog lists Chuo Ward LOD1, LOD2, LOD2 without textures, LOD3 and LOD4 building products for Sapporo City FY2020. Search-indexed Source Cooperative object pages confirm `.b3dm` content in Sapporo sets. For example, the Chuo LOD3 catalog lists `data100.b3dm` at 5.62 MB and `data111.b3dm` at 2.15 MB. These individual objects establish that a single delivered 3D Tiles content file can exceed the full 2.50 MiB corridor D archive, but they are **not a matched size comparison**: their bounds, LOD and selected geometry have not been matched. Indexed listings also report the Chuo LOD4 `tileset.json` as 3.82 MB; this unusual manifest size itself warrants inspection before interpreting the set.
 
-The execution host cannot resolve `data.source.coop` in its restricted network environment, so no manifest or binary object has yet been downloaded or byte-inspected. The browser-search index is the source for the object names and advertised sizes above. Next, obtain the Chuo LOD1/LOD2 manifest and the smallest intersecting content through an HTTP-capable environment; record direct response headers and hashes. Then compute intersection against the central sample and compare fixed-view request bytes. Do not download an entire ward until the true asset inventory and total size are known.
+The restricted default shell initially could not resolve `data.source.coop`; a header-only request through the approved network path succeeded. The manifest and only the three intersecting LOD1 leaf objects have now been downloaded and inspected. Next, match a like-for-like source release or build a D subset limited to LOD1, compare actual building footprints/IDs, and measure cold-view requests from both hierarchies with the same camera and visible area. Then inspect the Chuo LOD2 hierarchy for its equivalent view. Do not infer total ward size or declare a winner from this sample.
