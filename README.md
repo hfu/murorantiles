@@ -36,7 +36,7 @@ The downtown map covers 14,067 buildings in nine meshes. It shows 1,252 LOD2 sol
 
 An earlier build used 822 LOD2 solids and took 934 KiB. The 527 KiB MVT control extrudes footprints. See [the original size comparison](documents/experiments.md#e023--downtown-sapporo-and-the-matched-mvt-control) and [the geometry audit](documents/experiments.md#e025--sapporo-lod2-plane-check).
 
-The expanded central-to-south corridor contains 42,006 buildings. Its D archive is **2.50 MiB**; minimal MVT for the matched buildings is **1.46 MiB**. An MVT control with IDs and anchor fields is **2.60 MiB**. This comparison changes with the property set and geometry representation. See [E026](documents/experiments.md#e026--central-to-south-sapporo-size-comparison). The [Sapporo viewer](docs/sapporo-sample/review.html) includes a low west-to-east Odori Park camera run.
+The default [Sapporo viewer](docs/sapporo-sample/review.html) covers 42,006 buildings from downtown to Makomanai. It loads the view and a one-tile margin from [Source Cooperative](https://data.source.coop/smartmaps/foil4gr1/murorantiles/sapporo.pmtiles). The [nine-mesh map](docs/citywide.html?city=sapporo&area=downtown) remains available for comparison. Its D archive is **2.50 MiB**; minimal MVT for the matched buildings is **1.46 MiB**. An MVT control with IDs and anchor fields is **2.60 MiB**. This comparison changes with the property set and geometry representation. See [E026](documents/experiments.md#e026--central-to-south-sapporo-size-comparison). The viewer includes a low west-to-east Odori Park camera run.
 
 ## What D delivers
 
