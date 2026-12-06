@@ -950,6 +950,32 @@
 
     function startCorridorTiles() {
       const readyTiles = new Map();
+      const retentionBytes = measure && query.get('cache') === '0' ? 0 : 2 * 1024 * 1024;
+      const offscreen = new Map();
+      let offscreenBytes = 0;
+      let peakOffscreen = 0;
+      let evicted = 0;
+
+      function decodedBytes(group) {
+        const buffers = new Set();
+        group.traverse(node => {
+          if (!node.geometry) return;
+          for (const attr of [node.geometry.index, ...Object.values(node.geometry.attributes)]) {
+            const array = attr?.array ?? attr?.data?.array;
+            if (array) buffers.add(array.buffer);
+          }
+        });
+        return [...buffers].reduce((total, buffer) => total + buffer.byteLength, 0);
+      }
+
+      function takeOffscreen(key) {
+        const entry = offscreen.get(key);
+        if (entry) {
+          offscreen.delete(key);
+          offscreenBytes -= entry.bytes;
+        }
+        return entry?.group;
+      }
       const jobs = new Map();
       const concurrency = 6;
       const draco = new DRACOLoader().setWorkerLimit(2);
@@ -962,12 +988,21 @@
       let cancelled = 0;
       let stopped = false;
 
-      function removeTile(key) {
+      function removeTile(key, keep = false) {
         const group = readyTiles.get(key);
         readyTiles.delete(key);
         scene.remove(group);
         groups.splice(groups.indexOf(group), 1);
-        group.traverse(node => node.geometry?.dispose());
+        if (keep && group.decodedBytes <= retentionBytes) {
+          offscreen.set(key, {group, bytes: group.decodedBytes});
+          offscreenBytes += group.decodedBytes;
+          for (const oldest of offscreen.keys()) {
+            if (offscreenBytes <= retentionBytes && offscreen.size <= 16) break;
+            takeOffscreen(oldest).traverse(node => node.geometry?.dispose());
+            evicted++;
+          }
+          peakOffscreen = Math.max(peakOffscreen, offscreenBytes);
+        } else group.traverse(node => node.geometry?.dispose());
       }
 
       function tileCandidates() {
@@ -988,7 +1023,7 @@
         const wanted = new Map((zoom === null ? [] : tileCandidates()).map(row => [row.join('/'), row]));
         const signature = [...wanted.keys()].sort().join(',');
         if (view?.signature === signature && view.zoom === zoom) return;
-        view = { zoom, wanted, signature, failed: new Set(), bytes: 0, decodeMs: 0,
+        view = { zoom, wanted, signature, failed: new Set(), bytes: 0, decodeMs: 0, decodes: 0, hits: 0,
           started: performance.now(), requestIndex: performance.getEntriesByName(archiveUrl.href).length };
         for (const [key, job] of jobs) {
           if (!wanted.has(key) && !job.signal.aborted) {
@@ -996,7 +1031,16 @@
             cancelled++;
           }
         }
-        for (const key of readyTiles.keys()) if (!wanted.has(key)) removeTile(key);
+        for (const key of wanted.keys()) {
+          const group = takeOffscreen(key);
+          if (!group) continue;
+          view.hits++;
+          readyTiles.set(key, group);
+          groups.push(group);
+          scene.add(group);
+        }
+        for (const key of readyTiles.keys()) if (!wanted.has(key)) removeTile(key, retentionBytes > 0);
+        applyBuildingsOpacity();
         map.triggerRepaint();
         if (wanted.size && !map.getLayer(mapLayer.id)) map.addLayer(mapLayer, firstSymbol);
         pumpTiles();
@@ -1027,7 +1071,8 @@
         if (measure) {
           const requests = performance.getEntriesByName(archiveUrl.href).length - view.requestIndex;
           stats.textContent += ' / ' + requests + ' requests / ' + cancelled + ' cancelled / ' +
-            ((performance.now() - view.started) / 1000).toFixed(3) + ' s view';
+            ((performance.now() - view.started) / 1000).toFixed(3) + ' s view / ' + view.decodes +
+            ' decoded / ' + view.hits + ' hits / ' + offscreenBytes + ' B retained / ' + peakOffscreen + ' B peak / ' + offscreen.size + ' retained tiles / ' + evicted + ' evicted';
         }
       }
 
@@ -1044,6 +1089,7 @@
             return;
           }
           view.decodeMs += performance.now() - started;
+          view.decodes++;
           const oldMaterials = new Set();
           gltf.scene.traverse(node => {
             if (!node.isMesh) return;
@@ -1056,6 +1102,7 @@
           group.tileScale = group.tileOrigin.meterInMercatorCoordinateUnits();
           group.matrixAutoUpdate = false;
           group.add(gltf.scene);
+          group.decodedBytes = decodedBytes(group);
           readyTiles.set(key, group);
           groups.push(group);
           scene.add(group);
@@ -1075,6 +1122,7 @@
         map.off('moveend', updateTiles);
         for (const job of jobs.values()) job.abort();
         for (const key of readyTiles.keys()) removeTile(key);
+        for (const key of offscreen.keys()) takeOffscreen(key).traverse(node => node.geometry?.dispose());
         material.dispose();
         // Let started decodes settle before terminating workers.
         if (!jobs.size) draco.dispose();
