@@ -894,3 +894,24 @@ Both views rendered buildings. The first TV Tower view used 88% fewer archive re
 Keep the first implementation without an offscreen cache. Test a small cache of decoded meshes in a closer repeat-pan scenario with decoded-byte accounting before choosing a default. Source Cooperative request order and bounded concurrency were adapted from [Dorayaki](https://github.com/dwg7/dorayaki/blob/5d9ca6f1d9f38961b06df801b7952bb70b625aeb/demo/src/tile-streamer.ts).
 
 In the shared viewer candidate, rapid jumps between the two views sent cancellation to 12 obsolete jobs. The final Makomanai view loaded 28 tiles. Moving the view center east to longitude 141.354 kept those 28 tiles and added two requests. The boundary spot check showed buildings in both views. This checks one crossing at one pitch and viewport.
+
+## E034 — Reuse decoded meshes on short pans
+
+Compared the published E033 logic against a local preview that keeps decoded offscreen meshes, with an 8 MiB geometry budget and a limit of 24 tiles. Measured on a 1280 × 720 browser using the Source Cooperative archive. Each condition started on a new page with a fresh archive query. The sequence was A–B–A–B–A, waiting for the selected tiles after each move. A is `#map=17/42.993/141.351/-25/60`. B is `#map=17/43.002/141.351/-25/60`. A and B held 28 and 27 tiles.
+
+| Condition | First view requests | First move to B requests | Next three revisits: requests / decodes | Peak retained geometry |
+| --- | ---: | ---: | ---: | ---: |
+| No offscreen cache | 28 | 9 | 29 / 29 | 0 B |
+| Offscreen cache | 28 | 9 | 0 / 0 | 1,000,536 B |
+
+Without the cache, the four moves after A took 5.757 s in total to prepare their selected sets. With the cache, they took 1.515 s. These are single runs and may include network variation. Counts include browser resource entries and do not isolate CDN bytes. Geometry memory is the size of distinct typed-array backing buffers within each retained GLB scene. This does not measure GPU allocation, browser working set or frame time. A smaller candidate budget of 2 MiB and 16 offscreen tiles would cover the observed 10 returning tiles, subject to broader checks.
+
+### Downtown check with the smaller budget
+
+Used the same browser size and archive with A at `#map=17/43.06112/141.35643/-25/60`, B at `#map=17/43.055/141.352/-25/60` and C at `#map=17/42.993/141.351/-25/60`. Waited for the selection after each move in A–B–A–C–A. Compared one run per condition.
+
+- A after B needed four requests and four decodes with the cache off and zero with the cache on. The other 16 of A's 20 tiles already overlapped B.
+- A after C needed 20 requests and 20 decodes with the cache off. With the cache on, 14 tiles returned from retention and six were decoded. This return did not reduce the measured ready time in this pair (0.196 s off, 0.216 s on).
+- The observed retention peak was 2,087,352 B, below the 2 MiB limit. After the final return, 16 tiles were retained and the cumulative capacity eviction count was 32. Each eviction disposed the tile geometries.
+
+The Sapporo corridor uses the 2 MiB and 16-tile limits by default. The measurement view can disable retention with `measure=1&cache=0`. The limit counts offscreen geometry array bytes, separate from the meshes currently drawn.
