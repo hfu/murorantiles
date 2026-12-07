@@ -1107,3 +1107,43 @@ python3 scripts/package_m2_pmtiles.py --input-dir build/mlt-v2/sapporo-m2/D \
 ```
 
 Write the D tile manifest as described in E049 and select `Sapporo TV Tower` in the viewer.
+
+## E051 — Textured Sapporo TV Tower and a Pages entry point
+
+The sample still has nine LOD2 buildings at XYZ `16/58501/24065`. The tower is rebuilt from the official LOD2 polygons and the `sapo0003.jpg` appearance bindings. The other eight meshes come from E050. Both codecs receive the same 3,530 triangles and the same 512 × 256 steel JPEG at quality 80. For UV seams, retain distinct position/UV pairs. Both start from 12-bit normalized UVs. The Draco control uses 14 position bits and 12 UV bits. It embeds the JPEG. The MLT archive uses gzip and refers to the same JPEG through its `texture` metadata. The image binding belongs to this viewer. The UVs are standard v2 vertex M-values. There is no feature ID, `gml_id` or other feature property in the release. A one-byte triangle value distinguishes walls, roofs and textured faces. The JPEG maps to 1,268 tower triangles.
+
+| Delivery | Shape-only PMTiles | Textured PMTiles | Separate image | Textured total |
+| --- | ---: | ---: | ---: | ---: |
+| MLT v2 | 12,716 B | 16,957 B | 30,106 B | 47,063 B |
+| Draco GLB | 14,058 B | 48,755 B | embedded | 48,755 B |
+
+MLT is 3.5% smaller by total file bytes in this sample. The texture dominates both totals. For the shape-only control, omit the UVs and JPEG and keep the three surface groups. Archive sizes include directory and metadata, while HTTP headers and shared JavaScript are outside the count. Both versions showed the same tower photo placement from `#map=17.15/43.06137/141.35652/-25/56` in the local viewer. No matched GPU timing was collected. The stripped Muroran candidate preserves 534 tile addresses and is 8,165,561 B, down 18.6% from E050's published 10,034,637 B. The production D archive is 8,746,517 B. Its tile geometry and ownership still differ from MLT. Across all 534 Muroran MLT tiles, the decoded triangles and roof flags match before and after stripping. The stripped Muroran candidate is local.
+
+Reproduce after E050. Use Python 3.9.6, Pillow 11.3.0, GDAL, Rust 1.98, mlt-core 0.25.0, go-pmtiles 1.30.1 and gltf-pipeline 4.3.1. The atlas source is the PLATEAU image next to the original GML. Put PMTiles 1.30.1 first on PATH.
+
+```sh
+root=build/mlt-v2/tower-release
+mkdir -p "$root/tiles/16/58501" "$root/draco/16/58501"
+python3 scripts/mlt/tower.py 64414278_bldg_6697_op.gml sapo0003.jpg "$root"
+cargo build --release --locked --manifest-path scripts/mlt/mesh-release/Cargo.toml
+scripts/mlt/mesh-release/target/release/mesh-release \
+  build/mlt-v2/sapporo-web/16/58501/24065.mlt \
+  "$root/tiles/16/58501/24065.mlt" "$root/tower.json"
+atlas=sapporo-tower-steel-512-$(shasum -a 256 "$root/sapporo-tower-steel-512.jpg" | cut -c1-12).jpg
+cp "$root/sapporo-tower-steel-512.jpg" "$root/$atlas"
+python3 scripts/mlt/package.py "$root/tiles" "$root/sapporo-tower-mlt-v2.pmtiles" \
+  --gzip --attribution 'MLIT Project PLATEAU, Sapporo FY2020 V4' --texture "$atlas"
+python3 scripts/mlt/draco_control.py "$root/tiles/16/58501/24065.json" "$root/textured.gltf" \
+  --atlas "$root/$atlas"
+gltf-pipeline -i "$root/textured.gltf" -o "$root/draco/16/58501/24065.glb" \
+  -d --draco.quantizePositionBits 14 --draco.quantizeTexcoordBits 12
+python3 scripts/package_m2_pmtiles.py --input-dir "$root/draco" \
+  --output "$root/sapporo-textured-d.pmtiles" \
+  --m1-metrics build/mlt-v2/sapporo-m1/metrics.json \
+  --metrics build/mlt-v2/sapporo-m2/metrics.json
+printf '{"tiles":[[16,58501,24065]]}\n' > "$root/sapporo-textured-d-index.json"
+npm --prefix demo/mlt ci
+npm --prefix demo/mlt run dev -- --port 8023
+```
+
+Use `?area=sapporo&texture=1` in the local comparison viewer. Append `--shape-only` to the Rust command and omit `--texture` and `--atlas` for the shape-only control. The source photo SHA-256 is `16a9b88fced280c5916f44cc4ab8cc982bcb2a109b2a7ac16641afe7b00e879d`. For the static Pages output, run `npm --prefix demo/mlt run build:pages`. Commit the generated HTML and its referenced JavaScript in `docs/mlt/`, plus the compact XYZ indices in `docs/mlt/data/`. Each index carries the first 12 hex digits of the public archive's SHA-256 as a cache key. The static viewer fetches both archives from Source Cooperative. The overwritten Sapporo PMTiles SHA-256 is `182e845af3b893406f2df50f7389fc6cab81fa465b43f3a78896d0933cba214c`. The public archive returned HTTP 206, and its byte hash and the public JPEG hash matched the build. GitHub Pages serves only the experiment interface and tile indices. Use the no-tower command form (`mesh-release IN.mlt OUT.mlt`) tile by tile for the stripped Muroran run.

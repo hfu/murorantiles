@@ -1,4 +1,4 @@
-import { columnValue, decodeTileColumns, mValueSlice } from '@maplibre/mlt-wasm';
+import { decodeTileColumns, mValueSlice } from '@maplibre/mlt-wasm';
 import * as THREE from 'three';
 
 export type Address = [number, number, number];
@@ -6,7 +6,6 @@ type Part = string | number;
 
 export function decodeMesh(data: ArrayBuffer, [z, , y]: Address, partIndex: (part: Part) => number, materials: THREE.Material[]) {
   const scene = new THREE.Group();
-  const ids: string[] = [];
   let features = 0;
   let triangles = 0;
   const span = 2 ** -z;
@@ -30,14 +29,25 @@ export function decodeMesh(data: ArrayBuffer, [z, , y]: Address, partIndex: (par
       }
 
       const part = layer.triangleValues.find(column => column.name === 'part');
-      const id = layer.properties.find(column => column.name === 'gml_id');
+      const u = layer.vertexValues.find(column => column.name === 'u');
+      const v = layer.vertexValues.find(column => column.name === 'v');
+      const uvs = u && v && geometry.geometryOffsets ? new Float32Array(vertices.length / 3 * 2) : undefined;
       const bins = new Map<number, number[]>();
       let triangle = 0;
       for (let f = 0; f < layer.featureCount; f++) {
         const end = geometry.triangleOffsets![f + 1];
         const values = part && mValueSlice(part, f);
-        const nativeId = id && columnValue(id, f);
-        if (typeof nativeId === 'string') ids.push(nativeId);
+        const us = u && mValueSlice(u, f);
+        const vs = v && mValueSlice(v, f);
+        if (uvs && us && vs) {
+          const start = geometry.geometryOffsets![f];
+          const count = geometry.geometryOffsets![f + 1] - start;
+          if (us.length !== count || vs.length !== count) throw new Error('Atlas UV count differs from the mesh');
+          for (let i = 0; i < count; i++) {
+            uvs[(start + i) * 2] = Number(us[i]) / 4095;
+            uvs[(start + i) * 2 + 1] = Number(vs[i]) / 4095;
+          }
+        }
         for (let j = 0; triangle < end; j++, triangle++) {
           const value = values?.[j];
           const material = partIndex(typeof value === 'string' || typeof value === 'number' ? value : '');
@@ -58,13 +68,14 @@ export function decodeMesh(data: ArrayBuffer, [z, , y]: Address, partIndex: (par
         offset += bin.length;
       }
       mesh.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+      if (uvs) mesh.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
       mesh.setIndex(new THREE.BufferAttribute(indices, 1));
       scene.add(new THREE.Mesh(mesh, materials));
       features += layer.featureCount;
       triangles += triangle;
     }
     if (!scene.children.length) throw new Error('No v2 mesh layer');
-    return { scene, features, triangles, ids };
+    return { scene, features, triangles };
   } catch (error) {
     scene.traverse(node => { if (node instanceof THREE.Mesh) node.geometry.dispose(); });
     throw error;

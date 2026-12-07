@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 
 
-def package(source, output, cli, compress, attribution=None):
+def package(source, output, cli, compress, attribution=None, texture=None):
     rows = {}
     for tile in source.rglob("*.mlt"):
         parts = tile.relative_to(source).with_suffix("").parts
@@ -39,6 +39,8 @@ def package(source, output, cli, compress, attribution=None):
         }
         if attribution:
             metadata["attribution"] = attribution
+        if texture:
+            metadata["texture"] = texture
         with sqlite3.connect(db) as connection:
             connection.executescript("""
                 CREATE TABLE metadata (name TEXT PRIMARY KEY, value TEXT);
@@ -82,5 +84,6 @@ if __name__ == "__main__":
     parser.add_argument("--pmtiles", default="pmtiles")
     parser.add_argument("--gzip", action="store_true", help="Apply PMTiles tile compression to raw MLT")
     parser.add_argument("--attribution", help="Credit recorded in PMTiles metadata")
+    parser.add_argument("--texture", help="Relative atlas file name recorded in PMTiles metadata")
     args = parser.parse_args()
-    package(args.source, args.output, args.pmtiles, args.gzip, args.attribution)
+    package(args.source, args.output, args.pmtiles, args.gzip, args.attribution, args.texture)

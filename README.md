@@ -4,6 +4,8 @@
 
 MuroranTiles puts Draco-compressed GLB buildings in ordinary XYZ-addressed PMTiles. MapLibre GL JS draws them. No dedicated 3D tile server is needed.
 
+The [MLT v2 experiment](https://hfu.github.io/murorantiles/mlt/) shows Muroran and nine LOD2 buildings around Sapporo TV Tower. See [E051](documents/experiments.md#e051--textured-sapporo-tv-tower-and-a-pages-entry-point) for the textured comparison.
+
 - [Explore Muroran](docs/citywide.html)
 - [Sapporo Murorantiles](docs/sapporo-sample/review.html)
 

@@ -9,6 +9,7 @@ import { decodeMesh, type Address } from './decode';
 type Options = {
   url: string;
   mlt: boolean;
+  preserveMaterials?: boolean;
   palette: Record<string, string> & { default: string };
 };
 
@@ -25,7 +26,28 @@ export function meshLayer(options: Options) {
     color: options.palette[part], flatShading: true, side: THREE.DoubleSide, roughness: 0.8
   }));
   const fallback = parts.indexOf('default');
+  const roof = parts.indexOf('roof');
+  const photo = new THREE.MeshStandardMaterial({
+    color: '#ffffff', flatShading: true, side: THREE.DoubleSide, roughness: 0.8
+  });
+  const photoIndex = materials.push(photo) - 1;
+  let atlas: Promise<void> | undefined;
+  let disposed = false;
+  async function loadAtlas() {
+    const { texture } = await archive.getMetadata() as { texture?: string };
+    if (typeof texture !== 'string' || !/^[\w-]+\.jpg$/.test(texture)) throw new Error('Missing atlas name in PMTiles metadata');
+    const image = await new THREE.TextureLoader().loadAsync(new URL(texture, options.url).href);
+    if (disposed) {
+      image.dispose();
+      return;
+    }
+    image.colorSpace = THREE.SRGBColorSpace;
+    photo.map = image;
+    photo.needsUpdate = true;
+  }
   const partIndex = (part: string | number) => {
+    if (part === 2) return photoIndex;
+    if (part === 1 && roof >= 0) return roof;
     const index = parts.indexOf(String(part));
     return index < 0 ? fallback : index;
   };
@@ -40,7 +62,14 @@ export function meshLayer(options: Options) {
 
   function disposeTile(group: THREE.Group) {
     scene.remove(group);
-    group.traverse(node => { if (node instanceof THREE.Mesh) node.geometry.dispose(); });
+    group.traverse(node => {
+      if (!(node instanceof THREE.Mesh)) return;
+      node.geometry.dispose();
+      if (options.preserveMaterials) {
+        node.material.map?.dispose();
+        node.material.dispose();
+      }
+    });
   }
 
   async function setTiles(addresses: Address[], signal: AbortSignal) {
@@ -70,10 +99,23 @@ export function meshLayer(options: Options) {
         }
         metrics.decodeMs += performance.now() - started;
         metrics.parsedTiles++;
+        if (options.mlt && group.children.some(node =>
+          node instanceof THREE.Mesh && node.geometry.groups.some(group => group.materialIndex === photoIndex))) {
+          try {
+            await (atlas ??= loadAtlas().catch(error => { atlas = undefined; throw error; }));
+          } catch (error) {
+            disposeTile(group);
+            throw error;
+          }
+        }
         group.traverse(node => {
           if (!(node instanceof THREE.Mesh)) return;
-          if (!options.mlt) node.material.dispose();
-          node.material = options.mlt ? materials : materials[fallback];
+          if (!options.preserveMaterials) {
+            if (!options.mlt) node.material.dispose();
+            node.material = options.mlt ? materials : materials[fallback];
+          } else {
+            node.material.flatShading = true;
+          }
           for (const attr of [node.geometry.index, ...Object.values(node.geometry.attributes)]) {
             const buffer = attr?.isInterleavedBufferAttribute ? attr.data : attr;
             if (buffer) buffer.onUpload(() => { metrics.uploadedBytes += buffer.array.byteLength; });
@@ -140,6 +182,8 @@ export function meshLayer(options: Options) {
       if (metrics.uploadedBytes > uploaded && !metrics.firstUploadFrameMs) metrics.firstUploadFrameMs = metrics.drawCpuMs;
     },
     onRemove() {
+      disposed = true;
+      photo.map?.dispose();
       for (const group of tiles.values()) disposeTile(group);
       tiles.clear();
       for (const material of materials) material.dispose();

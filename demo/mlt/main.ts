@@ -1,6 +1,4 @@
 import * as maplibregl from 'maplibre-gl';
-import 'maplibre-gl/dist/maplibre-gl.css';
-import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { meshLayer } from './plugin/layer';
 import type { Address } from './plugin/decode';
 
@@ -9,18 +7,27 @@ const format = document.querySelector<HTMLSelectElement>('#format')!;
 const stats = document.querySelector<HTMLOutputElement>('#stats')!;
 const measure = document.querySelector<HTMLButtonElement>('#measure')!;
 declare const __ASSETS__: string;
+declare const __WORKER__: string;
+declare const __PAGES__: boolean;
 const assets = __ASSETS__;
 const query = new URLSearchParams(location.search);
 const views = {
   matched: { center: [140.9715, 42.3125], zoom: 16.5 },
   city: { center: [141.00443, 42.34316], zoom: 15.4 },
-  sapporo: { center: [141.3568, 43.0613], zoom: 16.85, pitch: 52, bearing: -25 }
+  sapporo: { center: [141.35652, 43.06137], zoom: 17.15, pitch: 56, bearing: -25 }
 } satisfies Record<string, { center: [number, number]; zoom: number; pitch?: number; bearing?: number }>;
+const pages = __PAGES__;
+const published = { city: 'muroran-mlt-v2', sapporo: 'sapporo-tower-mlt-v2' } as const;
+const coop = 'https://data.source.coop/smartmaps/foil4gr1/murorantiles/';
 const selectedArea = query.get('area');
-area.value = selectedArea && Object.hasOwn(views, selectedArea) ? selectedArea : 'matched';
+if (pages) {
+  area.querySelector('[value="matched"]')?.remove();
+  format.closest('label')?.remove();
+}
+area.value = selectedArea && Object.hasOwn(pages ? published : views, selectedArea) ? selectedArea : pages ? 'sapporo' : 'matched';
 const view = () => ({ pitch: 58, bearing: -18, ...views[area.value as keyof typeof views] });
-format.value = query.get('format') === 'd' ? 'd' : 'mlt';
-maplibregl.setWorkerUrl(workerUrl);
+format.value = !pages && query.get('format') === 'd' ? 'd' : 'mlt';
+if (__WORKER__) maplibregl.setWorkerUrl(__WORKER__);
 const map = new maplibregl.Map({
   container: 'map', style: 'https://stars.optgeo.org/style/bvmap-koicha-nightsky', hash: 'map',
   ...view(),
@@ -65,19 +72,21 @@ async function select() {
   current = undefined;
   measure.disabled = true;
   const mlt = format.value === 'mlt';
-  const published = { city: 'muroran-mlt-v2', sapporo: 'sapporo-tower-mlt-v2' };
   const key = area.value as keyof typeof published;
-  const release = mlt && query.get('source') === 'coop' && published[key];
-  const stem = assets + (release || area.value + '-' + format.value);
-  const response = await fetch(stem + '.json');
-  if (!response.ok) throw new Error('Build the local ' + area.value + ' archive first');
+  const release = mlt && (pages || query.get('source') === 'coop') && published[key];
+  const texturedD = !mlt && key === 'sapporo' && query.get('texture') === '1';
+  const localRelease = mlt && key === 'sapporo' && query.get('texture') === '1';
+  const stem = assets + (texturedD ? 'tower-release/sapporo-textured-d' :
+    localRelease ? 'tower-release/sapporo-tower-mlt-v2' : release || area.value + '-' + format.value);
+  const response = await fetch(stem + (texturedD ? '-index' : '') + '.json');
+  if (!response.ok) throw new Error('Tile index unavailable for ' + area.value);
   const manifest = await response.json();
   if (token !== request) return;
   all = manifest.tiles;
   const url = release
-    ? 'https://data.source.coop/smartmaps/foil4gr1/murorantiles/' + release + '.pmtiles'
+    ? coop + release + '.pmtiles' + (manifest.version ? '?v=' + manifest.version : '')
     : new URL(stem + '.pmtiles', location.href).href;
-  current = meshLayer({ url, mlt,
+  current = meshLayer({ url, mlt, preserveMaterials: texturedD,
     palette: mlt ? { default: '#285daa', wall: '#285daa', roof: '#95befa' } : { default: '#a6b5c9' } });
   map.addLayer(current.layer, map.getStyle().layers.find(layer => layer.type === 'symbol')?.id);
   await showTiles();
