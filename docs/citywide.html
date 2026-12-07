@@ -75,8 +75,11 @@
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
-    const sapporo = new URLSearchParams(location.search).get('city') === 'sapporo';
-    const archiveStem = sapporo ? './sapporo-sample/sapporo-wide' : './muroran-citywide';
+    const query = new URLSearchParams(location.search);
+    const sapporo = query.get('city') === 'sapporo';
+    const corridor = sapporo && query.get('area') !== 'downtown';
+    const archiveStem = corridor ? './sapporo-sample/sapporo-central-south'
+      : sapporo ? './sapporo-sample/sapporo-wide' : './muroran-citywide';
     const attribution = sapporo
       ? 'Source: MLIT PLATEAU, Sapporo City (FY2020). Converted to Draco GLB tiles.'
       : 'Source: MLIT PLATEAU, Muroran City (FY2022)';
@@ -612,7 +615,14 @@
       mapInput.addEventListener(type, () => stopTour('Stopped by map input'), { capture: true, passive: true });
     }
 
-    const archive = new pmtiles.PMTiles(new URL(archiveStem + '.pmtiles', location.href).href);
+    const archiveUrl = new URL(corridor ? 'https://data.source.coop/smartmaps/foil4gr1/murorantiles/sapporo.pmtiles'
+      : archiveStem + '.pmtiles', location.href);
+    const measure = query.get('measure') === '1';
+    if (measure) {
+      archiveUrl.searchParams.set('run', String(Date.now()));
+      performance.setResourceTimingBufferSize(5000);
+    }
+    const archive = new pmtiles.PMTiles(archiveUrl.href);
     function formatBytes(value) {
       const units = ['B', 'KiB', 'MiB', 'GiB'];
       let size = value;
@@ -938,6 +948,188 @@
       }
     }
 
+    function startCorridorTiles() {
+      const readyTiles = new Map();
+      const retentionBytes = measure && query.get('cache') === '0' ? 0 : 2 * 1024 * 1024;
+      const offscreen = new Map();
+      let offscreenBytes = 0;
+      let peakOffscreen = 0;
+      let evicted = 0;
+
+      function decodedBytes(group) {
+        const buffers = new Set();
+        group.traverse(node => {
+          if (!node.geometry) return;
+          for (const attr of [node.geometry.index, ...Object.values(node.geometry.attributes)]) {
+            const array = attr?.array ?? attr?.data?.array;
+            if (array) buffers.add(array.buffer);
+          }
+        });
+        return [...buffers].reduce((total, buffer) => total + buffer.byteLength, 0);
+      }
+
+      function takeOffscreen(key) {
+        const entry = offscreen.get(key);
+        if (entry) {
+          offscreen.delete(key);
+          offscreenBytes -= entry.bytes;
+        }
+        return entry?.group;
+      }
+      const jobs = new Map();
+      const concurrency = 6;
+      const draco = new DRACOLoader().setWorkerLimit(2);
+      draco.setDecoderPath('https://www.gstatic.com/draco/v1/decoders/');
+      const loader = new GLTFLoader().setDRACOLoader(draco);
+      const material = new THREE.MeshStandardMaterial({
+        color: '#b9c7d8', metalness: 0.42, roughness: 0.34, side: THREE.DoubleSide
+      });
+      let view;
+      let cancelled = 0;
+      let stopped = false;
+
+      function removeTile(key, keep = false) {
+        const group = readyTiles.get(key);
+        readyTiles.delete(key);
+        scene.remove(group);
+        groups.splice(groups.indexOf(group), 1);
+        if (keep && group.decodedBytes <= retentionBytes) {
+          offscreen.set(key, {group, bytes: group.decodedBytes});
+          offscreenBytes += group.decodedBytes;
+          for (const oldest of offscreen.keys()) {
+            if (offscreenBytes <= retentionBytes && offscreen.size <= 16) break;
+            takeOffscreen(oldest).traverse(node => node.geometry?.dispose());
+            evicted++;
+          }
+          peakOffscreen = Math.max(peakOffscreen, offscreenBytes);
+        } else group.traverse(node => node.geometry?.dispose());
+      }
+
+      function tileCandidates() {
+        const bounds = map.getBounds();
+        const nw = maplibregl.MercatorCoordinate.fromLngLat(bounds.getNorthWest());
+        const se = maplibregl.MercatorCoordinate.fromLngLat(bounds.getSouthEast());
+        const center = maplibregl.MercatorCoordinate.fromLngLat(map.getCenter());
+        const n = 2 ** 16;
+        const distance = ([, x, y]) => (x + 0.5 - center.x * n) ** 2 + (y + 0.5 - center.y * n) ** 2;
+        return tileManifest.D.tiles.map(row => row.zxy).filter(([, x, y]) =>
+          x >= Math.floor(nw.x * n) - 1 && x <= Math.floor(se.x * n) + 1 &&
+          y >= Math.floor(nw.y * n) - 1 && y <= Math.floor(se.y * n) + 1
+        ).sort((a, b) => distance(a) - distance(b));
+      }
+
+      function updateTiles() {
+        const zoom = activeZoomLevel();
+        const wanted = new Map((zoom === null ? [] : tileCandidates()).map(row => [row.join('/'), row]));
+        const signature = [...wanted.keys()].sort().join(',');
+        if (view?.signature === signature && view.zoom === zoom) return;
+        view = { zoom, wanted, signature, failed: new Set(), bytes: 0, decodeMs: 0, decodes: 0, hits: 0,
+          started: performance.now(), requestIndex: performance.getEntriesByName(archiveUrl.href).length };
+        for (const [key, job] of jobs) {
+          if (!wanted.has(key) && !job.signal.aborted) {
+            job.abort();
+            cancelled++;
+          }
+        }
+        for (const key of wanted.keys()) {
+          const group = takeOffscreen(key);
+          if (!group) continue;
+          view.hits++;
+          readyTiles.set(key, group);
+          groups.push(group);
+          scene.add(group);
+        }
+        for (const key of readyTiles.keys()) if (!wanted.has(key)) removeTile(key, retentionBytes > 0);
+        applyBuildingsOpacity();
+        map.triggerRepaint();
+        if (wanted.size && !map.getLayer(mapLayer.id)) map.addLayer(mapLayer, firstSymbol);
+        pumpTiles();
+      }
+
+      function pumpTiles() {
+        if (!view || stopped) return;
+        for (const [key, row] of view.wanted) {
+          if (jobs.size >= concurrency) break;
+          if (readyTiles.has(key) || jobs.has(key) || view.failed.has(key)) continue;
+          const job = new AbortController();
+          jobs.set(key, job);
+          loadTile(key, row, job).finally(() => {
+            jobs.delete(key);
+            if (stopped && !jobs.size) draco.dispose();
+            pumpTiles();
+          });
+        }
+        const pending = view.wanted.size - readyTiles.size - view.failed.size;
+        if (view.zoom === null) stats.textContent = 'Below z13 · 2D map by bvmap';
+        else if (pending) stats.textContent = readyTiles.size + ' / ' + view.wanted.size + ' tiles / Loading';
+        else if (!view.wanted.size) stats.textContent = 'Outside the 3D coverage';
+        else {
+          stats.textContent = 'z16 / ' + readyTiles.size + ' tiles / ' + formatBytes(view.bytes) +
+            ' / ' + (view.decodeMs / 1000).toFixed(3) + ' s';
+          if (view.failed.size) stats.textContent += ' / ' + view.failed.size + ' failed';
+        }
+        if (measure) {
+          const requests = performance.getEntriesByName(archiveUrl.href).length - view.requestIndex;
+          stats.textContent += ' / ' + requests + ' requests / ' + cancelled + ' cancelled / ' +
+            ((performance.now() - view.started) / 1000).toFixed(3) + ' s view / ' + view.decodes +
+            ' decoded / ' + view.hits + ' hits / ' + offscreenBytes + ' B retained / ' + peakOffscreen + ' B peak / ' + offscreen.size + ' retained tiles / ' + evicted + ' evicted';
+        }
+      }
+
+      async function loadTile(key, [z, x, y], job) {
+        try {
+          const tile = await archive.getZxy(z, x, y, job.signal);
+          if (job.signal.aborted || !view.wanted.has(key)) return;
+          if (!tile?.data) throw new Error('Missing tile ' + key);
+          view.bytes += tile.data.byteLength;
+          const started = performance.now();
+          const gltf = await loader.parseAsync(tile.data, location.href);
+          if (stopped || job.signal.aborted || !view.wanted.has(key)) {
+            disposeScene(gltf.scene);
+            return;
+          }
+          view.decodeMs += performance.now() - started;
+          view.decodes++;
+          const oldMaterials = new Set();
+          gltf.scene.traverse(node => {
+            if (!node.isMesh) return;
+            for (const original of [node.material].flat()) oldMaterials.add(original);
+            node.material = material;
+          });
+          for (const original of oldMaterials) original.dispose();
+          const group = new THREE.Group();
+          group.tileOrigin = maplibregl.MercatorCoordinate.fromLngLat(tileCenter(z, x, y), 0);
+          group.tileScale = group.tileOrigin.meterInMercatorCoordinateUnits();
+          group.matrixAutoUpdate = false;
+          group.add(gltf.scene);
+          group.decodedBytes = decodedBytes(group);
+          readyTiles.set(key, group);
+          groups.push(group);
+          scene.add(group);
+          applyBuildingsOpacity();
+          map.triggerRepaint();
+        } catch (error) {
+          if (!job.signal.aborted && view.wanted.has(key)) {
+            view.failed.add(key);
+            console.warn(error);
+          }
+        }
+      }
+
+      map.on('moveend', updateTiles);
+      map.once('remove', () => {
+        stopped = true;
+        map.off('moveend', updateTiles);
+        for (const job of jobs.values()) job.abort();
+        for (const key of readyTiles.keys()) removeTile(key);
+        for (const key of offscreen.keys()) takeOffscreen(key).traverse(node => node.geometry?.dispose());
+        material.dispose();
+        // Let started decodes settle before terminating workers.
+        if (!jobs.size) draco.dispose();
+      });
+      updateTiles();
+    }
+
     function applyCoastalStyle() {
       // Dorayaki keeps WA fills beyond the basemap's cutoff and matches the sky to the water.
       // https://github.com/dwg7/dorayaki/blob/d63dfcf9e0c6e24e55c7534c56492ef788944938/demo/src/main.ts#L382-L412
@@ -979,11 +1171,20 @@
         return response.json();
       });
       stats.textContent = 'D / ' + tileManifest.D.tile_count + ' tiles / ' + formatBytes(tileManifest.D.pmtiles_bytes);
+      map.on('zoom', applyBuildingsOpacity);
+      scenarioSelect.disabled = false;
+      if (corridor) {
+        const header = await archive.getHeader();
+        if (header.numAddressedTiles !== tileManifest.D.tile_count ||
+            header.tileDataOffset + header.tileDataLength !== tileManifest.D.pmtiles_bytes) {
+          throw new Error('The Sapporo archive and tile index do not match');
+        }
+        startCorridorTiles();
+        return;
+      }
       map.on('zoomend', () => showLevel(activeZoomLevel()).catch(error => {
         stats.textContent = 'Load error: ' + error.message;
       }));
-      map.on('zoom', applyBuildingsOpacity);
-      scenarioSelect.disabled = false;
       showLevel(activeZoomLevel()).catch(error => {
         stats.textContent = 'Load error: ' + error.message;
       });

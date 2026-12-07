@@ -32,11 +32,11 @@ The highest data zoom is **z16**. Its measured horizontal displacement bound is 
 
 ## Downtown Sapporo
 
-The nine-mesh sample covers 14,067 buildings in 55 data z16 tiles. It renders 822 in LOD2 and 13,245 in LOD1. When an LOD2 solid fails validation, the converter uses its complete LOD1 solid and logs the reason. The viewer uses the single z16 tier.
+The downtown map covers 14,067 buildings in nine meshes. It shows 1,252 LOD2 solids and 12,815 LOD1 solids in 55 z16 tiles. Two buildings use LOD1 because their LOD2 geometry contains degenerate triangles. The archive is **1.09 MiB**. [View the TV Tower in its city block](docs/citywide.html?city=sapporo#map=17.5/43.06112/141.35643/-25/60).
 
-The D archive is **934 KiB**. A height and base elevation MVT control for the same buildings is **527 KiB**. D is **77.3% larger** here and preserves individual roof and wall geometry. The MVT control extrudes LOD0 footprints to the measured height range of the corresponding solids. See [E023](documents/experiments.md#e023--downtown-sapporo-and-the-matched-mvt-control) and the [fallback audit](documents/experiments.md#e025--sapporo-lod2-plane-check).
+An earlier build used 822 LOD2 solids and took 934 KiB. The 527 KiB MVT control extrudes footprints. See [the original size comparison](documents/experiments.md#e023--downtown-sapporo-and-the-matched-mvt-control) and [the geometry audit](documents/experiments.md#e025--sapporo-lod2-plane-check).
 
-The expanded central-to-south corridor contains 42,006 buildings. Its D archive is **2.50 MiB**; minimal MVT for the matched buildings is **1.46 MiB**. An MVT control with IDs and anchor fields is **2.60 MiB**. This comparison changes with the property set and geometry representation. See [E026](documents/experiments.md#e026--central-to-south-sapporo-size-comparison). The [Sapporo viewer](docs/sapporo-sample/review.html) includes a low west-to-east Odori Park camera run.
+The default [Sapporo viewer](docs/sapporo-sample/review.html) covers 42,006 buildings from downtown to Makomanai. It loads the view and a one-tile margin from [Source Cooperative](https://data.source.coop/smartmaps/foil4gr1/murorantiles/sapporo.pmtiles). The [nine-mesh map](docs/citywide.html?city=sapporo&area=downtown) remains available for comparison. Its D archive is **2.50 MiB**; minimal MVT for the matched buildings is **1.46 MiB**. An MVT control with IDs and anchor fields is **2.60 MiB**. This comparison changes with the property set and geometry representation. See [E026](documents/experiments.md#e026--central-to-south-sapporo-size-comparison). The viewer includes a low west-to-east Odori Park camera run.
 
 ## What D delivers
 

@@ -931,3 +931,71 @@ python3 scripts/build_m2_matched_mvt.py --input "$work/gml" \
 ```
 
 This is an exact-population packaging comparison, not yet a cold-browser request trace. The next check should record bytes and request count for a fixed view from the xing hierarchy and D/PMTiles, including manifest and range-directory reads, then compare decode time. Inputs and outputs remain on the external volume; the corridor archive is not in Git.
+
+## E030 — LOD2 in the downtown Sapporo map
+
+Rebuilt the E023 nine meshes for the Pages map with the E025 stable-plane check. Use the E023 bounds, source files and D build commands. The input digest and all 55 z16 tile addresses match E023. All 14,067 buildings converted. The map now has 1,252 LOD2 buildings and 12,815 LOD1 buildings. Two degenerate LOD2 solids used LOD1. This brings the additional 430 LOD2 solids from E025 into the viewer.
+
+Compared oriented triangles before Draco encoding in owner tile `16/58501/24065`. For each OBJ face, read the three tile-local vertex coordinates, rotate the indices to a common first vertex, and count duplicates. All **1,304 of 1,304** triangles in the tower mesh selected from official CityGML (mesh 64414278, building `01100-bldg-648255`) occur in the rebuilt tile. The earlier E023 OBJ matched zero. The rebuilt tile holds 165 LOD2 and eight LOD1 buildings. [Open the tower in its city block](../docs/citywide.html?city=sapporo#map=17.5/43.06112/141.35643/-25/60).
+
+The archive contains **1,137,787 B** (1.09 MiB), including **1,137,208 B** of GLB. Median / P95 / maximum payloads are 19,312 / 50,192 / 71,552 B. All 55 archived payloads matched their Draco GLBs byte for byte. PMTiles SHA-256 is `45ed44f27b3995869e7f7bf55e7dfc435f224c96f3795a564057f9a99105531c`.
+
+## E032 — Sapporo corridor delivery baseline
+
+The 33-mesh corridor archive covers 42,006 buildings in 173 z16 tiles. It passed `pmtiles verify`. The file is 2,620,621 B, with SHA-256 `0b05d89784f71b920263fd42e902a91147df16d92211354d4afab8b046beaeea`.
+
+Used the existing corridor viewer on local HTTP with a new PMTiles URL query on each navigation to avoid reusing cached archive responses. Measured once per view in a 1280 × 720 browser. Request count and HTTP body size come from Resource Timing for the PMTiles URL. The viewer times parsing and Draco decode together, and records elapsed time at layer completion before the next paint. Basemap and library caches were uncontrolled.
+
+| View hash | PMTiles requests | HTTP body | Parse and Draco | Layer ready from navigation |
+| --- | ---: | ---: | ---: | ---: |
+| `#map=17/43.06112/141.35643/-25/60` | 174 | 2.51 MiB | 0.367 s | 2.150 s |
+| `#map=17/42.993/141.351/-25/60` | 174 | 2.51 MiB | 0.513 s | 1.888 s |
+
+Both views request the whole z16 tier. Use these cameras to compare a viewport selection with a margin for buildings owned by neighboring tiles. The timings are local observations. Remote latency and first visible paint remain unmeasured.
+
+### Source Cooperative publication
+
+On 2026-12-06 JST, the verified 2,620,621-byte archive was published at [sapporo.pmtiles](https://data.source.coop/smartmaps/foil4gr1/murorantiles/sapporo.pmtiles). Downloaded bytes match the local SHA-256 above. An HTTPS request for bytes 0–126 with the GitHub Pages origin returned HTTP 206, the expected total size, an ETag and CORS access. Future updates replace this object at the same URL.
+
+The local HTTP viewer read the published HTTPS archive directly and rendered the TV Tower view. One navigation made 174 archive requests, decoded 2.50 MiB of GLB in 0.586 s and prepared the building layer after 37.432 s. Cross-origin Resource Timing did not expose the HTTP body byte count. This single run shows the cost of loading the full tier with sequential requests. It does not establish typical Source Cooperative latency.
+
+## E033 — Sapporo viewport loading on Source Cooperative
+
+The isolated `codex/muroran-follow-review` worktree serves `docs/sapporo-sample/viewport-review.html` on local HTTP. It uses the E032 HTTPS archive and tile index. The viewer selects z16 owner tiles that intersect the MapLibre viewport bounds, plus one tile on each edge. In the 173 pre-Draco OBJ tiles, the largest vertex overhang was 0.4779 tile widths beyond its owner tile, measured on the horizontal tile axes. The margin covers this sample's owner overhang. It does not account for all tilted views, tall roofs or future datasets.
+
+The queue starts nearby tiles first, limits active tile jobs to six and uses two Draco workers. The map draws ready tiles as they arrive, keeps tiles also wanted by the next view and asks PMTiles to abort obsolete requests. Decoded meshes that leave the viewport selection are disposed. The experiment has no offscreen mesh cache. This corridor uses a single data zoom. Cross-zoom replacement remains a separate check.
+
+At 1280 × 720, one round trip visited the E032 views in the same page. The viewer used a fresh archive query on the first view. The following request counts are browser resource entries and may include HTTP cache hits. GLB bytes are the payload bytes handed to the viewer. They exclude PMTiles directory reads and HTTP overhead.
+
+| View | Tiles | Requests | GLB payload | New decodes | Parse and Draco | Selection ready |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| TV Tower, first view | 20 | 21 | 509.05 KiB | 20 | 0.144 s | 6.746 s |
+| Makomanai | 28 | 28 | 283.12 KiB | 28 | 0.059 s | 4.491 s |
+| TV Tower, return | 20 | 20 | 509.05 KiB | 20 | 0.192 s | 0.282 s |
+
+Both views rendered buildings. The first TV Tower view used 88% fewer archive requests and about 80% less GLB payload than the E032 full-tier run. The E032 37.432 s starts at navigation. E033 starts when the selection is made, so their elapsed times are not a controlled speed ratio. The return decoded 20 meshes again, but its short response suggests a warm HTTP cache. No cross-origin network byte count, first visible paint, GPU memory peak or rapid-pan cancellation rate was measured.
+
+Keep the first implementation without an offscreen cache. Test a small cache of decoded meshes in a closer repeat-pan scenario with decoded-byte accounting before choosing a default. Source Cooperative request order and bounded concurrency were adapted from [Dorayaki](https://github.com/dwg7/dorayaki/blob/5d9ca6f1d9f38961b06df801b7952bb70b625aeb/demo/src/tile-streamer.ts).
+
+In the shared viewer candidate, rapid jumps between the two views sent cancellation to 12 obsolete jobs. The final Makomanai view loaded 28 tiles. Moving the view center east to longitude 141.354 kept those 28 tiles and added two requests. The boundary spot check showed buildings in both views. This checks one crossing at one pitch and viewport.
+
+## E034 — Reuse decoded meshes on short pans
+
+Compared the published E033 logic against a local preview that keeps decoded offscreen meshes, with an 8 MiB geometry budget and a limit of 24 tiles. Measured on a 1280 × 720 browser using the Source Cooperative archive. Each condition started on a new page with a fresh archive query. The sequence was A–B–A–B–A, waiting for the selected tiles after each move. A is `#map=17/42.993/141.351/-25/60`. B is `#map=17/43.002/141.351/-25/60`. A and B held 28 and 27 tiles.
+
+| Condition | First view requests | First move to B requests | Next three revisits: requests / decodes | Peak retained geometry |
+| --- | ---: | ---: | ---: | ---: |
+| No offscreen cache | 28 | 9 | 29 / 29 | 0 B |
+| Offscreen cache | 28 | 9 | 0 / 0 | 1,000,536 B |
+
+Without the cache, the four moves after A took 5.757 s in total to prepare their selected sets. With the cache, they took 1.515 s. These are single runs and may include network variation. Counts include browser resource entries and do not isolate CDN bytes. Geometry memory is the size of distinct typed-array backing buffers within each retained GLB scene. This does not measure GPU allocation, browser working set or frame time. A smaller candidate budget of 2 MiB and 16 offscreen tiles would cover the observed 10 returning tiles, subject to broader checks.
+
+### Downtown check with the smaller budget
+
+Used the same browser size and archive with A at `#map=17/43.06112/141.35643/-25/60`, B at `#map=17/43.055/141.352/-25/60` and C at `#map=17/42.993/141.351/-25/60`. Waited for the selection after each move in A–B–A–C–A. Compared one run per condition.
+
+- A after B needed four requests and four decodes with the cache off and zero with the cache on. The other 16 of A's 20 tiles already overlapped B.
+- A after C needed 20 requests and 20 decodes with the cache off. With the cache on, 14 tiles returned from retention and six were decoded. This return did not reduce the measured ready time in this pair (0.196 s off, 0.216 s on).
+- The observed retention peak was 2,087,352 B, below the 2 MiB limit. After the final return, 16 tiles were retained and the cumulative capacity eviction count was 32. Each eviction disposed the tile geometries.
+
+The Sapporo corridor uses the 2 MiB and 16-tile limits by default. The measurement view can disable retention with `measure=1&cache=0`. The limit counts offscreen geometry array bytes, separate from the meshes currently drawn.
