@@ -1062,3 +1062,48 @@ npm --prefix demo/mlt run dev -- --host 127.0.0.1 --port 8021
 ```
 
 For D, copy the matched and citywide reference archives as `build/mlt-v2/{matched,city}-d.pmtiles`. The adjacent JSON needs a `tiles` array of `[z,x,y]` addresses from the corresponding D manifest. Use the same named pairs for `node --experimental-wasm-modules demo/mlt/audit.mjs RAW_DIRECTORY HTTP_ARCHIVE_URL ID_MAP.json`. Omit the ID map for the whole-city check. Run `python3 scripts/mlt/ground.py FILTERED.gml AUDIT.json REPORT.json` to record the matched ground references. The handoff viewer is local at port 8021. The fixture, packaging and MapLibre adapter belong to this experiment.
+
+## E050 — A small Sapporo LOD2 follow-up
+
+Used nine features in the TV Tower area from the official PLATEAU FY2020 V4 mesh `64414278` (SHA-256 `04b24a82f803fbe488d77c2c9d173e17dd14efffba7d19f37c6029201a63dba3`). The IDs are in `scripts/mlt/sapporo-tower.ids`. Both paths use LOD2 at XYZ `16/58501/24065`. The D build had zero LOD1 fallbacks. The MLT tile keeps all nine GML IDs and has 3,224 triangles (1,844 wall, 1,308 roof, 72 ground). D has 3,794 triangles. The tower mesh reaches 146.34 m above its local ground in MLT. E029 records the source name discrepancy and the available LOD. See the [official Sapporo package](https://www.geospatial.jp/ckan/dataset/plateau-01100-sapporo-shi-2020).
+
+| Gzip MLT encoder profile | Sapporo archive | Full Muroran archive |
+| --- | ---: | ---: |
+| Default | 10,194 B | 10,196,291 B |
+| `min_size` | 10,161 B | 10,194,193 B |
+| `web` | 10,113 B | 10,034,572 B |
+| D control | 8,978 B | 8,746,517 B |
+
+The Web profile is 1.13× D in Sapporo and 1.15× D in Muroran before adding public attribution. It kept the parts and IDs. Compare compression on the same raw tiles: Node 22.19.0 Brotli quality 11 saved 8.4% over Node gzip level 9 in Sapporo and 7.8% in Muroran. Zstd level 19 saved 2.6% and 3.3% respectively. These are per-tile payload sums. Use gzip for the published trial and the pinned PMTiles.js reader. The Brotli and Zstd options still need a compared browser decoder path.
+
+The one-tile browser check at `#map=17.4/43.06153/141.35666/-18/58` showed the blue LOD2 tower and surrounding buildings. On Apple M1, parse and assembly took 1.8 ms for MLT and 21.9 ms for Draco GLB including worker setup. Frame P95 over 300 intervals was 17.8 and 18.5 ms respectively. The fixed view omits terrain to match E049. Published assets carry part colours and no photo textures.
+
+### Publication and next checks
+
+The Source Cooperative objects use PMTiles type 6, gzip and MLIT attribution. Both returned HTTP 206 with CORS for the Pages origin and matched the local files byte for byte. Both rendered in the browser through HTTPS Range requests. The experimental viewer can read these archives with `?source=coop` and its local tile index.
+
+| Public object | Bytes | SHA-256 |
+| --- | ---: | --- |
+| [Muroran z13–16](https://data.source.coop/smartmaps/foil4gr1/murorantiles/muroran-mlt-v2.pmtiles) | 10,034,637 | `d6c488f48d4db34efe478794e480623be8e1a204c3b9a8b4ee279b63a8c61124` |
+| [Sapporo TV Tower z16](https://data.source.coop/smartmaps/foil4gr1/murorantiles/sapporo-tower-mlt-v2.pmtiles) | 10,183 | `9fc543dea50d86912c6a5b6a7d6164fdabcd085ad76dfd8c9fe4a1a64c7cf3b9` |
+
+Product integration can use the same adapter once the index is delivered with the archive. Check attribute value before dropping `gml_id`; compare the same tiles with and without that column. MLT v2 can carry custom UV columns as vertex M-values. To try textures, pair the tower with its existing E042 image atlas, preserve distinct UVs across seams and compare total image and geometry bytes. glTF has a standard texture path. An MLT image binding would be an experiment convention.
+
+### Reproduce
+
+```sh
+python3 scripts/mlt/fixture.py 64414278_bldg_6697_op.gml scripts/mlt/sapporo-tower.ids build/mlt-v2/source/sapporo.gml
+mlt convert build/mlt-v2/source/sapporo.gml build/mlt-v2/sapporo-web \
+  --mlt-version 2 --min-zoom 16 --max-zoom 16 --lod 2 --profile web --verify
+python3 scripts/mlt/package.py build/mlt-v2/sapporo-web build/mlt-v2/sapporo-mlt.pmtiles --gzip
+python3 scripts/build_m1.py --input 64414278_bldg_6697_op.gml \
+  --output-dir build/mlt-v2/sapporo-m1 --bbox 141.3555 43.0606 141.3583 43.0627 \
+  --zooms 16 --building-ids scripts/mlt/sapporo-tower.ids --prefer-lod2 --gltfpack gltfpack
+python3 scripts/build_m2.py --input-dir build/mlt-v2/sapporo-m1 \
+  --output-dir build/mlt-v2/sapporo-m2 --variants D --gltf-pipeline gltf-pipeline
+python3 scripts/package_m2_pmtiles.py --input-dir build/mlt-v2/sapporo-m2/D \
+  --output build/mlt-v2/sapporo-d.pmtiles --metrics build/mlt-v2/sapporo-m2/metrics.json \
+  --m1-metrics build/mlt-v2/sapporo-m1/metrics.json --zooms 16
+```
+
+Write the D tile manifest as described in E049 and select `Sapporo TV Tower` in the viewer.

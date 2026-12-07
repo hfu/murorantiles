@@ -11,14 +11,20 @@ const measure = document.querySelector<HTMLButtonElement>('#measure')!;
 declare const __ASSETS__: string;
 const assets = __ASSETS__;
 const query = new URLSearchParams(location.search);
-area.value = query.get('area') === 'city' ? 'city' : 'matched';
+const views = {
+  matched: { center: [140.9715, 42.3125], zoom: 16.5 },
+  city: { center: [141.00443, 42.34316], zoom: 15.4 },
+  sapporo: { center: [141.3568, 43.0613], zoom: 16.85, pitch: 52, bearing: -25 }
+} satisfies Record<string, { center: [number, number]; zoom: number; pitch?: number; bearing?: number }>;
+const selectedArea = query.get('area');
+area.value = selectedArea && Object.hasOwn(views, selectedArea) ? selectedArea : 'matched';
+const view = () => ({ pitch: 58, bearing: -18, ...views[area.value as keyof typeof views] });
 format.value = query.get('format') === 'd' ? 'd' : 'mlt';
 maplibregl.setWorkerUrl(workerUrl);
 const map = new maplibregl.Map({
   container: 'map', style: 'https://stars.optgeo.org/style/bvmap-koicha-nightsky', hash: 'map',
-  center: area.value === 'city' ? [141.00443, 42.34316] : [140.9715, 42.3125],
-  zoom: area.value === 'city' ? 15.4 : 16.5, pitch: 58, bearing: -18,
-  attributionControl: { compact: true, customAttribution: 'Building data: MLIT PLATEAU, Muroran FY2022' }
+  ...view(),
+  attributionControl: { compact: true, customAttribution: 'Building data: MLIT PLATEAU · Muroran FY2022 / Sapporo FY2020' }
 });
 map.addControl(new maplibregl.NavigationControl(), 'top-right');
 let current: ReturnType<typeof meshLayer> | undefined;
@@ -37,7 +43,7 @@ async function showTiles() {
   const nw = maplibregl.MercatorCoordinate.fromLngLat(bounds.getNorthWest());
   const se = maplibregl.MercatorCoordinate.fromLngLat(bounds.getSouthEast());
   const span = 2 ** level;
-  const wanted = all.filter(([z, x, y]) => z === level && (area.value === 'matched' ||
+  const wanted = all.filter(([z, x, y]) => z === level && (area.value !== 'city' ||
     (x >= Math.floor(nw.x * span) - 1 && x <= Math.floor(se.x * span) + 1 &&
      y >= Math.floor(nw.y * span) - 1 && y <= Math.floor(se.y * span) + 1)));
   measure.disabled = true;
@@ -59,13 +65,19 @@ async function select() {
   current = undefined;
   measure.disabled = true;
   const mlt = format.value === 'mlt';
-  const stem = assets + area.value + '-' + format.value;
+  const published = { city: 'muroran-mlt-v2', sapporo: 'sapporo-tower-mlt-v2' };
+  const key = area.value as keyof typeof published;
+  const release = mlt && query.get('source') === 'coop' && published[key];
+  const stem = assets + (release || area.value + '-' + format.value);
   const response = await fetch(stem + '.json');
   if (!response.ok) throw new Error('Build the local ' + area.value + ' archive first');
   const manifest = await response.json();
   if (token !== request) return;
   all = manifest.tiles;
-  current = meshLayer({ url: new URL(stem + '.pmtiles', location.href).href, mlt,
+  const url = release
+    ? 'https://data.source.coop/smartmaps/foil4gr1/murorantiles/' + release + '.pmtiles'
+    : new URL(stem + '.pmtiles', location.href).href;
+  current = meshLayer({ url, mlt,
     palette: mlt ? { default: '#285daa', wall: '#285daa', roof: '#95befa' } : { default: '#a6b5c9' } });
   map.addLayer(current.layer, map.getStyle().layers.find(layer => layer.type === 'symbol')?.id);
   await showTiles();
@@ -74,7 +86,8 @@ async function select() {
 function report(metrics: ReturnType<typeof meshLayer>['metrics'], timing?: { frameP95Ms: number; drawCpuP95Ms: number; frames: number; canvas: number[] }) {
   stats.dataset.metrics = JSON.stringify({ ...metrics, ...timing });
   const bytes = (metrics.decodedTileBytes / 1024).toFixed(1);
-  stats.textContent = metrics.activeTiles + ' tiles / ' + bytes + ' KiB decoded / ' + metrics.decodeMs.toFixed(1) + ' ms';
+  const count = metrics.activeTiles;
+  stats.textContent = count + (count === 1 ? ' tile / ' : ' tiles / ') + bytes + ' KiB decoded / ' + metrics.decodeMs.toFixed(1) + ' ms';
   if (timing) stats.textContent += '\nFrame P95 ' + timing.frameP95Ms.toFixed(1) +
     ' ms / Buildings CPU P95 ' + timing.drawCpuP95Ms.toFixed(1) + ' ms';
 }
@@ -86,8 +99,7 @@ map.on('load', () => {
   map.on('moveend', showTiles);
   format.addEventListener('change', refresh);
   area.addEventListener('change', () => {
-    map.jumpTo(area.value === 'city' ? { center: [141.00443, 42.34316], zoom: 15.4 } :
-      { center: [140.9715, 42.3125], zoom: 16.5 });
+    map.jumpTo(view());
     refresh();
   });
   refresh();
