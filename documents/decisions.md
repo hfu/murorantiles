@@ -32,6 +32,8 @@ A compact log of durable project decisions. Each entry should state the choice, 
 | D024 | Keep the D data tiers at z13–16 and set the current product display cap to z22. | The owner prefers the wider flight range. E013/E014 visually checked z22 with the same z16 data; it adds no geometry detail and can make quantization more visible, so this is a display choice rather than a higher data-precision claim. Revisit if the camera/terrain becomes unstable or a new data tier is justified. | Decided 2026-12-04 |
 | D025 | For the Sapporo trial, prefer a validated LOD2 solid and fall back to the complete LOD1 solid. | E023 restored all six rejected buildings in the small sample and used 432 fallbacks in the nine-mesh build. E025 found that 430 first-face failures were a poorly conditioned plane calculation; the stable retry recovered them while preserving two truly degenerate fallbacks. | Trial policy; continue to log and review fallbacks. |
 
+| D029 | Keep raw Draco GLB as the product delivery path. Keep MLT v2 as an experiment while its mesh layout changes. | E049 measured gzip MLT at 24.6% more bytes on the matched LOD1 sample and 16.6% more across the city. MLT preserves identifiers and surface parts and reduces z13 bytes with aggregation. Keep testing when the useful attributes fit in a working budget of roughly twice the corresponding D archive. Compare lossless compression and repeat on matched Sapporo LOD2 solids. | Draft for owner review |
+
 ## Update discipline
 
 Do not turn every experiment into a permanent decision. Record measurements in `experiments.md`. When evidence changes a choice, add or amend a decision with the reason and link to the experiment.
