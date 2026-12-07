@@ -1,6 +1,4 @@
 import * as maplibregl from 'maplibre-gl';
-import 'maplibre-gl/dist/maplibre-gl.css';
-import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { meshLayer } from './plugin/layer';
 import type { Address } from './plugin/decode';
 
@@ -9,16 +7,31 @@ const format = document.querySelector<HTMLSelectElement>('#format')!;
 const stats = document.querySelector<HTMLOutputElement>('#stats')!;
 const measure = document.querySelector<HTMLButtonElement>('#measure')!;
 declare const __ASSETS__: string;
+declare const __WORKER__: string;
+declare const __PAGES__: boolean;
 const assets = __ASSETS__;
 const query = new URLSearchParams(location.search);
-area.value = query.get('area') === 'city' ? 'city' : 'matched';
-format.value = query.get('format') === 'd' ? 'd' : 'mlt';
-maplibregl.setWorkerUrl(workerUrl);
+const views = {
+  matched: { center: [140.9715, 42.3125], zoom: 16.5 },
+  city: { center: [141.00443, 42.34316], zoom: 15.4 },
+  sapporo: { center: [141.35652, 43.06137], zoom: 17.15, pitch: 56, bearing: -25 }
+} satisfies Record<string, { center: [number, number]; zoom: number; pitch?: number; bearing?: number }>;
+const pages = __PAGES__;
+const published = { city: 'muroran-mlt-v2', sapporo: 'sapporo-tower-mlt-v2' } as const;
+const coop = 'https://data.source.coop/smartmaps/foil4gr1/murorantiles/';
+const selectedArea = query.get('area');
+if (pages) {
+  area.querySelector('[value="matched"]')?.remove();
+  format.closest('label')?.remove();
+}
+area.value = selectedArea && Object.hasOwn(pages ? published : views, selectedArea) ? selectedArea : pages ? 'sapporo' : 'matched';
+const view = () => ({ pitch: 58, bearing: -18, ...views[area.value as keyof typeof views] });
+format.value = !pages && query.get('format') === 'd' ? 'd' : 'mlt';
+if (__WORKER__) maplibregl.setWorkerUrl(__WORKER__);
 const map = new maplibregl.Map({
   container: 'map', style: 'https://stars.optgeo.org/style/bvmap-koicha-nightsky', hash: 'map',
-  center: area.value === 'city' ? [141.00443, 42.34316] : [140.9715, 42.3125],
-  zoom: area.value === 'city' ? 15.4 : 16.5, pitch: 58, bearing: -18,
-  attributionControl: { compact: true, customAttribution: 'Building data: MLIT PLATEAU, Muroran FY2022' }
+  ...view(),
+  attributionControl: { compact: true, customAttribution: 'Building data: MLIT PLATEAU · Muroran FY2022 / Sapporo FY2020' }
 });
 map.addControl(new maplibregl.NavigationControl(), 'top-right');
 let current: ReturnType<typeof meshLayer> | undefined;
@@ -37,7 +50,7 @@ async function showTiles() {
   const nw = maplibregl.MercatorCoordinate.fromLngLat(bounds.getNorthWest());
   const se = maplibregl.MercatorCoordinate.fromLngLat(bounds.getSouthEast());
   const span = 2 ** level;
-  const wanted = all.filter(([z, x, y]) => z === level && (area.value === 'matched' ||
+  const wanted = all.filter(([z, x, y]) => z === level && (area.value !== 'city' ||
     (x >= Math.floor(nw.x * span) - 1 && x <= Math.floor(se.x * span) + 1 &&
      y >= Math.floor(nw.y * span) - 1 && y <= Math.floor(se.y * span) + 1)));
   measure.disabled = true;
@@ -59,13 +72,21 @@ async function select() {
   current = undefined;
   measure.disabled = true;
   const mlt = format.value === 'mlt';
-  const stem = assets + area.value + '-' + format.value;
-  const response = await fetch(stem + '.json');
-  if (!response.ok) throw new Error('Build the local ' + area.value + ' archive first');
+  const key = area.value as keyof typeof published;
+  const release = mlt && (pages || query.get('source') === 'coop') && published[key];
+  const texturedD = !mlt && key === 'sapporo' && query.get('texture') === '1';
+  const localRelease = mlt && key === 'sapporo' && query.get('texture') === '1';
+  const stem = assets + (texturedD ? 'tower-release/sapporo-textured-d' :
+    localRelease ? 'tower-release/sapporo-tower-mlt-v2' : release || area.value + '-' + format.value);
+  const response = await fetch(stem + (texturedD ? '-index' : '') + '.json');
+  if (!response.ok) throw new Error('Tile index unavailable for ' + area.value);
   const manifest = await response.json();
   if (token !== request) return;
   all = manifest.tiles;
-  current = meshLayer({ url: new URL(stem + '.pmtiles', location.href).href, mlt,
+  const url = release
+    ? coop + release + '.pmtiles' + (manifest.version ? '?v=' + manifest.version : '')
+    : new URL(stem + '.pmtiles', location.href).href;
+  current = meshLayer({ url, mlt, preserveMaterials: texturedD,
     palette: mlt ? { default: '#285daa', wall: '#285daa', roof: '#95befa' } : { default: '#a6b5c9' } });
   map.addLayer(current.layer, map.getStyle().layers.find(layer => layer.type === 'symbol')?.id);
   await showTiles();
@@ -74,7 +95,8 @@ async function select() {
 function report(metrics: ReturnType<typeof meshLayer>['metrics'], timing?: { frameP95Ms: number; drawCpuP95Ms: number; frames: number; canvas: number[] }) {
   stats.dataset.metrics = JSON.stringify({ ...metrics, ...timing });
   const bytes = (metrics.decodedTileBytes / 1024).toFixed(1);
-  stats.textContent = metrics.activeTiles + ' tiles / ' + bytes + ' KiB decoded / ' + metrics.decodeMs.toFixed(1) + ' ms';
+  const count = metrics.activeTiles;
+  stats.textContent = count + (count === 1 ? ' tile / ' : ' tiles / ') + bytes + ' KiB decoded / ' + metrics.decodeMs.toFixed(1) + ' ms';
   if (timing) stats.textContent += '\nFrame P95 ' + timing.frameP95Ms.toFixed(1) +
     ' ms / Buildings CPU P95 ' + timing.drawCpuP95Ms.toFixed(1) + ' ms';
 }
@@ -86,8 +108,7 @@ map.on('load', () => {
   map.on('moveend', showTiles);
   format.addEventListener('change', refresh);
   area.addEventListener('change', () => {
-    map.jumpTo(area.value === 'city' ? { center: [141.00443, 42.34316], zoom: 15.4 } :
-      { center: [140.9715, 42.3125], zoom: 16.5 });
+    map.jumpTo(view());
     refresh();
   });
   refresh();

@@ -14,10 +14,16 @@ MEMBER = "{http://www.opengis.net/citygml/2.0}cityObjectMember"
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
-    parser.add_argument("matched", type=Path)
+    parser.add_argument("matched", type=Path, help="Matched GeoJSON or a .ids file")
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    ids = {f["properties"]["buildingID"] for f in json.loads(args.matched.read_text())["features"]}
+    selection = args.matched.read_text()
+    if args.matched.suffix == ".ids":
+        ids = set(selection.split())
+    else:
+        ids = {f["properties"]["buildingID"] for f in json.loads(selection)["features"]}
+    if not ids:
+        raise ValueError("No buildings selected")
     for _, namespace in ET.iterparse(args.source, events=("start-ns",)):
         ET.register_namespace(*namespace)
     tree = ET.parse(args.source)
