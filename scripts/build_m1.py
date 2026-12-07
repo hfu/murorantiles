@@ -287,6 +287,8 @@ def main() -> None:
                         help="zoom levels to generate in one CityGML pass")
     parser.add_argument("--require-measured-height", action="store_true",
                         help="restrict buildings to M0's non-null measuredHeight population")
+    parser.add_argument("--building-ids", type=Path,
+                        help="limit selection to one building ID per line (for matched comparisons)")
     parser.add_argument("--prefer-lod2", action="store_true",
                         help="prefer LOD2; fall back to the whole LOD1 solid if needed")
     parser.add_argument("--gltfpack", default="gltfpack",
@@ -306,6 +308,13 @@ def main() -> None:
     started = time.perf_counter()
     bbox = tuple(args.bbox)
     collection, _, _, srs_names, _ = build_m0.read_sources(inputs, bbox)
+    building_ids = None
+    if args.building_ids:
+        requested = [line.strip() for line in args.building_ids.read_text(encoding="utf-8").splitlines()
+                     if line.strip()]
+        if len(requested) != len(set(requested)):
+            raise SystemExit("Building ID allowlist contains duplicates")
+        building_ids = set(requested)
     selected_tiles = {zoom: {} for zoom in zooms}
     selected_ids = set()
     selected_anchors = {}
@@ -315,6 +324,8 @@ def main() -> None:
         ident = feature["properties"].get("buildingID")
         if not ident:
             raise SystemExit("M0-selected building is missing its stable ID")
+        if building_ids is not None and ident not in building_ids:
+            continue
         if feature["properties"].get("height") is None:
             if args.require_measured_height:
                 excluded_missing_measured_height += 1
@@ -326,6 +337,11 @@ def main() -> None:
         for zoom in zooms:
             selected_tiles[zoom][ident] = tile_for(representative.x, representative.y, zoom)
         selected_anchors[ident] = (representative.x, representative.y)
+
+    if building_ids is not None:
+        missing_ids = building_ids - selected_ids
+        if missing_ids:
+            raise SystemExit(f"{len(missing_ids)} requested building IDs have no footprint in the bbox")
 
     del collection
     raw_buildings = {}
@@ -498,6 +514,10 @@ def main() -> None:
         "target_crs": TARGET_CRS, "source_z_preservation_max_abs_delta_m": max(z_deltas),
         "bbox_wsen": bbox, "zoom": max(zooms), "zoom_levels": zooms,
         "selected_buildings": stats["selected_buildings"],
+        "selected_id_allowlist_count": len(building_ids) if building_ids is not None else None,
+        "selected_id_allowlist_sha256": hashlib.sha256(
+            "\n".join(sorted(building_ids)).encode("utf-8")
+        ).hexdigest() if building_ids is not None else None,
         "buildings_with_lod1": stats["source_buildings_with_lod1"],
         "buildings_with_lod2": stats["source_buildings_with_lod2"],
         "unreadable_solids": stats["unreadable_solids"], "geometry_failures": len(failed_ids),
