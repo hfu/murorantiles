@@ -1,0 +1,15 @@
+{
+  "title": "Sapporo street flight",
+  "odori": [[141.339528, 43.059201], [141.352013, 43.060896]],
+  "stationStreet": [[141.352013, 43.060896], [141.351132, 43.064371], [141.350531, 43.066753]],
+  "redBrick": [141.34852, 43.06394, 11],
+  "station": [141.35100, 43.06793, 12],
+  "stationHeight": 285,
+  "height": 22,
+  "lead": 75,
+  "sightDrop": 14,
+  "speed": 17,
+  "cornerRadius": 15,
+  "acceleration": 0.65,
+  "turnRate": 8
+}

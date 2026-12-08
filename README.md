@@ -32,11 +32,11 @@ The highest data zoom is **z16**. Its measured horizontal displacement bound is 
 
 ## Downtown Sapporo
 
-The nine-mesh sample covers 14,067 buildings in 55 data z16 tiles. It renders 822 in LOD2 and 13,245 in LOD1. When an LOD2 solid fails validation, the converter uses its complete LOD1 solid and logs the reason. The viewer uses the single z16 tier.
+The full-city z16 archive has 55,906 PLATEAU buildings and 2,332 tiles. It is hosted at Source Cooperative. The viewer requests tiles in the map view plus a one-tile margin. The archive is **43.60 MiB**; see the [release record](documents/experiments.md#2026-12-08--sapporo-full-city-texture-release).
 
-The D archive is **934 KiB**. A height and base elevation MVT control for the same buildings is **527 KiB**. D is **77.3% larger** here and preserves individual roof and wall geometry. The MVT control extrudes LOD0 footprints to the measured height range of the corresponding solids. See [E023](documents/experiments.md#e023--downtown-sapporo-and-the-matched-mvt-control) and the [fallback audit](documents/experiments.md#e025--sapporo-lod2-plane-check).
+The tour links the Clock Tower, TV Tower, Odori Park, Red Brick Office, Sapporo Station and an Asahiyama panorama. It plays with Michiyuki. The [TV Tower detail sample](docs/sapporo-sample/tv-tower.html) keeps one LOD2 building in a tiny local archive.
 
-The expanded central-to-south corridor contains 42,006 buildings. Its D archive is **2.50 MiB**; minimal MVT for the matched buildings is **1.46 MiB**. An MVT control with IDs and anchor fields is **2.60 MiB**. This comparison changes with the property set and geometry representation. See [E026](documents/experiments.md#e026--central-to-south-sapporo-size-comparison). The [Sapporo viewer](docs/sapporo-sample/review.html) includes a low west-to-east Odori Park camera run.
+The 55-tile downtown archive and 42,006-building corridor are earlier experiments, not the current citywide product. Their size and geometry comparisons remain in [E023](documents/experiments.md#e023--downtown-sapporo-and-the-matched-mvt-control) and [E026](documents/experiments.md#e026--central-to-south-sapporo-size-comparison). The official V3 tower leaf examined contained LOD1/2 features, despite its LOD3 label; see [E029](documents/experiments.md#e029--official-sapporo-tv-tower-detail-sample).
 
 ## What D delivers
 
@@ -44,9 +44,9 @@ The expanded central-to-south corridor contains 42,006 buildings. Its D archive 
 - In the matched z16 Muroran test, D was 21.84% smaller than A. A used LOD0 footprint extrusion; D used LOD1 solids. The two tests report size for their respective geometry and attribute choices.
 - GLBs keep shape and placement. The tiles carry no per-building attributes.
 - A small MapLibre custom layer uses the map's WebGL2 context and Three.js's glTF and Draco loaders. It keeps the old tier visible while the next tier loads.
-- The tour has landmark, railway and City Hall scenes. Path shows the estimated camera trace in the air as the tour plays. The City Hall roof is not a physical landing: exact contact needs z24.6 in the checked view, above the z22 cap. Map input stops playback.
+- Muroran tours cover landmarks, the main line and Higashi-Muroran streets. Path traces the camera in the air. Map input stops playback.
 
-The basemap is `bvmap-koicha-nightsky` from stars.optgeo.org. The viewer loads the full selected zoom tier in both cities. It does not yet request only tiles in view. GPU upload time and sustained frame rate are not measured.
+The basemap is `bvmap-koicha-nightsky` from stars.optgeo.org. Muroran loads a selected full zoom tier; Sapporo requests the visible tile set with a one-tile margin. GPU upload time and sustained frame rate are not measured.
 
 Each PMTiles v3 `Unknown` tile holds standard GLB bytes. A metadata field names this MuroranTiles convention. It does not extend the PMTiles spec. Cesium support is untested.
 
@@ -66,13 +66,13 @@ python3 scripts/serve_demo.py
 
 Open [the local demo](http://127.0.0.1:8000/docs/). The build fetches official Muroran building GML files when needed. It creates the requested tiers, writes Draco GLBs, packages PMTiles and checks the archive. Source data and intermediates stay under ignored `data/` and `build/`. The page is `docs/citywide.html`; the archive is `docs/muroran-citywide.pmtiles`.
 
-The build defaults to data zooms 13–16. Use `--zooms` to choose levels and `--package-zooms` to omit experiment tiers. The archive uses PMTiles v3 tile type Unknown (0), with no extra tile compression. Its metadata identifies the GLB payload convention.
+The build defaults to data zooms 13–16. Use `--zooms` to choose levels and `--package-zooms` to omit experiment tiers. Each run keeps its intermediate files in a new directory under `--output-dir`. The default input cache must match the verified 100-file Muroran release. Choose a separate `--input` for a sample. The archive uses PMTiles v3 tile type Unknown (0), with no extra tile compression. Its metadata identifies the GLB payload convention.
 
 The Sapporo commands are in [E023](documents/experiments.md#e023--downtown-sapporo-and-the-matched-mvt-control). They accept an external work directory.
 
 ## Hosting
 
-GitHub Pages can serve the 8.34 MiB Muroran build and the current small Sapporo sample. The wider corridor archive is 2.50 MiB and remains a local review artifact. Neither archive requires a dedicated tile server. Measure viewport-based loading before choosing the host for larger city builds. Source Cooperative and Stars Martin remain options.
+GitHub Pages serves the 8.34 MiB Muroran archive. The 43.60 MiB Sapporo city archive is served from Source Cooperative at `smartmaps/foil4gr1/murorantiles/sapporo.pmtiles`; updates replace this object and its versioned viewer index together. Both use ordinary HTTP range requests. The earlier downtown and corridor archives remain local review artifacts.
 
 ## Project notes
 

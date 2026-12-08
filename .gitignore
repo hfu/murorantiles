@@ -7,3 +7,4 @@ __pycache__/
 *.py[cod]
 
 !docs/sapporo-sample/sapporo-wide.pmtiles
+!docs/sapporo-sample/tv-tower.pmtiles

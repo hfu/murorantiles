@@ -1,0 +1,79 @@
+{
+  "title": "Sapporo, from the street to the hills",
+  "connections": {
+    "clockToTowerSeconds": 29,
+    "clockEyes": [
+      { "at": [141.35300, 43.06224], "height": 41, "seconds": 2 },
+      { "at": [141.35322, 43.06234], "height": 45, "seconds": 14, "speed": 10 }
+    ],
+    "towerEyes": [
+      { "at": [141.35175, 43.06087], "height": 170, "seconds": 2 },
+      { "at": [141.35240, 43.06091], "height": 154, "seconds": 22, "speed": 22 }
+    ],
+    "westTurn": {
+      "at": [141.33872, 43.059091],
+      "height": 158,
+      "bearing": 79.5,
+      "pitch": 70
+    },
+    "towerToWestSeconds": 77,
+    "descentSeconds": 38,
+    "stationToHillsSeconds": 84,
+    "finalDollySeconds": 86
+  },
+  "scenes": [
+    {
+      "name": "Clock Tower",
+      "gaze": [141.35363, 43.06256, 10],
+      "eyes": [
+        { "at": [141.35260, 43.06269], "height": 65, "seconds": 2 },
+        { "at": [141.35284, 43.06266], "height": 54, "seconds": 14, "speed": 10 }
+      ]
+    },
+    {
+      "name": "TV Tower",
+      "gaze": [141.35643, 43.06112, 75],
+      "eyes": [
+        { "at": [141.35285, 43.06091], "height": 145, "seconds": 2 },
+        { "at": [141.35378, 43.06098], "height": 120, "seconds": 22, "speed": 22 }
+      ]
+    },
+    {
+      "name": "Odori Park",
+      "follow": {
+        "path": [[141.35213, 43.06057], [141.3480, 43.06020], [141.3430, 43.05975], [141.3370, 43.05921]],
+        "height": 37,
+        "pitch": 77,
+        "speed": 25
+      }
+    },
+    {
+      "name": "Red Brick Office",
+      "gaze": [141.34852, 43.06394, 14],
+      "eyes": [
+        { "at": [141.35064, 43.06421], "height": 36, "seconds": 1.5 },
+        { "at": [141.34955, 43.06407], "height": 26, "seconds": 17, "speed": 24 }
+      ]
+    },
+    {
+      "name": "Sapporo Station",
+      "gaze": [141.35145, 43.06842, 42],
+      "eyes": [
+        { "at": [141.35075, 43.07037], "height": 88, "seconds": 1.5 },
+        { "at": [141.35093, 43.06966], "height": 65, "seconds": 15, "speed": 22 }
+      ]
+    },
+    {
+      "name": "Asahiyama · City panorama",
+      "dolly": {
+        "lookAt": [141.34880, 43.06110],
+        "bearing": 50,
+        "pitch": 79,
+        "from": 1450,
+        "to": 4200,
+        "seconds": 54,
+        "hold": 4
+      }
+    }
+  ]
+}

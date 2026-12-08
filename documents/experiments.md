@@ -765,7 +765,7 @@ The revised check retries only when the first residual exceeds 20 mm. It keeps t
 | D PMTiles bytes | 956,192 | 1,137,787 |
 | D payload median / P95 / max | 17,920 / 31,512 / 43,056 B | 19,312 / 50,192 / 71,552 B |
 
-The selected IDs and 55 XYZ addresses were identical. The new archive is 19.0% larger with the additional LOD2 detail. The packaging check matched all 55 GLBs byte for byte. This is a new geometry mix, separate from the old A/D comparison. The four Muroran regression GLBs matched their previous hashes. The Pages downtown sample still uses its original E023 archive.
+The selected IDs and 55 XYZ addresses were identical. The new archive is 19.0% larger with the additional LOD2 detail. The packaging check matched all 55 GLBs byte for byte. This is a new geometry mix, separate from the old A/D comparison. The four Muroran regression GLBs matched their previous hashes. The Pages downtown sample used its original E023 archive until E030.
 
 The homepage copy dropped from 244 to 164 visible words. Its two map links and source credits remain.
 
@@ -789,7 +789,7 @@ The corridor payload divided into downtown / middle / south was 1,170,864 / 509,
 
 M1 plus D generation took 119.62 s wall time; peak RSS was 974,684,160 B. Draco encoding took 52.394 s. MVT extraction and build took 39.58 s; Tippecanoe 2.033 s; PMTiles packaging 0.132 s. D PMTiles verification passed, and the archived tile bytes matched all 173 GLBs. The browser sample rendered all 173 z16 tiles. In one review it transferred 2.50 MiB and parsed plus decoded Draco in 0.275 s. GPU upload and sustained frame rate remain unmeasured.
 
-The reproducible commands and source mesh list are in the work log used for this build; the archived metrics are under `/Volumes/dorayaki/murorantiles-sapporo-trial/central-south/`. Inputs and generated archives remain outside Git. A local review page is generated at `build/sapporo-central-south/review.html` after running the commands and copying the verified archive plus index.
+The [source manifest](sapporo-corridor-sources.txt) lists the 33 official meshes, their resolved URL pattern, expanded lengths and SHA-256 hashes. Use the mesh codes with `scripts/fetch_sapporo_buildings.py` and check the downloaded files against the manifest. Run the E023 conversion and packaging commands with fresh output directories and substitute the E026 bounds in the M1 and MVT commands. Inputs and generated corridor archives remain outside Git.
 
 ## E027 — Sapporo cinematic route and coastal style
 
@@ -931,3 +931,356 @@ python3 scripts/build_m2_matched_mvt.py --input "$work/gml" \
 ```
 
 This is an exact-population packaging comparison, not yet a cold-browser request trace. The next check should record bytes and request count for a fixed view from the xing hierarchy and D/PMTiles, including manifest and range-directory reads, then compare decode time. Inputs and outputs remain on the external volume; the corridor archive is not in Git.
+
+## E029 — Official Sapporo TV Tower detail sample
+
+The source of record is the official [G-space PLATEAU Sapporo FY2020 dataset](https://www.geospatial.jp/ckan/dataset/plateau-01100-sapporo-shi-2020), under the listed PLATEAU Site Policy. The converted solid comes from the official [V4 CityGML mesh 64414278](https://assets.cms.plateau.reearth.io/assets/be/3b8cfb-5459-4f9d-b08c-fb4ab72fbdbd/01100_sapporo-shi_city_2020_citygml_7_op/udx/bldg/64414278_bldg_6697_op.gml). The expanded GML is **65,191,236 B**, SHA-256 `04b24a82f803fbe488d77c2c9d173e17dd14efffba7d19f37c6029201a63dba3`, and `srsName` is `http://www.opengis.net/def/crs/EPSG/0/6697`.
+
+The official [V3 3D Tiles/MVT ZIP](https://assets.cms.plateau.reearth.io/assets/2b/2ae413-8309-4eed-9798-1b37dada1bc7/01100_sapporo-shi_city_2020_3dtiles_mvt_6_op.zip) is **3,964,044,079 B** and supports HTTP byte ranges. The complete archive was not downloaded. Only the ZIP central directory and the one official Chuo Ward leaf covering the TV Tower were fetched. Its path inside the archive is `01100_sapporo-shi_city_2020_citygml_6_op_bldg_3dtiles_01101_chuo-ku_lod3/data/data27.b3dm`. The selected member is 6,673,908 B compressed and 11,747,148 B expanded; SHA-256 of the expanded B3DM is `ce1091eb235be8ea4b7836a8e7f0e61055dc0a38c1e92f5715a09496122900e9`.
+
+That leaf contains 449 features. Its `_lod` values are **233 LOD1 and 216 LOD2; none are LOD3**. The feature at the TV Tower position is `01100-bldg-648255`, GML ID `bldg_b0ed7abd-582a-429e-9ce4-ef7494211e23`. The source `gml:name` is `中央警察署大通交番`, while `measuredHeight` is 145.1 m and its geometry is centered at the TV Tower location. The mismatch means the sample can be judged visually as a tower shape, but its source semantic name does not identify it as the TV Tower. The feature itself is LOD2. The LOD3 directory name is not evidence that each contained feature is LOD3.
+
+### One-feature D build
+
+The existing M1 converter selected that one feature from the official CityGML mesh, used its LOD2 solid, projected EPSG:6697 to EPSG:3857, and assigned it to z16/x58501/y24065. The result has **1,304 triangles**, **654 vertices**, and **zero geometry failures**. No new geometry repair or synthetic extrusion was used.
+
+| Measure | Result |
+| --- | ---: |
+| Input mesh | 65,191,236 B |
+| Selected buildings | 1 (LOD2) |
+| M1 GLB | 16,320 B |
+| D Draco tile payload | 3,656 B (3.57 KiB) |
+| D PMTiles archive | 4,066 B (3.97 KiB), 1 tile |
+| M1 elapsed, including extraction and projection | 5.326 s |
+| Projection / GLB conversion | 1.901 s / 0.357 s |
+| D Draco conversion / PMTiles packaging | 0.448 s / 0.088 s |
+| Browser parse + Draco | 0.336 s, 1 tile |
+| GPU upload / frame rate | Not measured |
+
+`pmtiles verify` passed and the archived payload matched the D GLB. The local MapLibre sample at [`docs/sapporo-sample/tv-tower.html`](../docs/sapporo-sample/tv-tower.html) displayed the tall tower-shaped feature at the expected position. The sample identifies its source level as LOD2. No LOD3 geometry has been integrated yet.
+
+### Reproduction
+
+Fetch the one V4 CityGML mesh directly.
+
+```sh
+work=/tmp/sapporo-tv-tower
+mkdir -p "$work"
+curl -fL "https://assets.cms.plateau.reearth.io/assets/be/3b8cfb-5459-4f9d-b08c-fb4ab72fbdbd/01100_sapporo-shi_city_2020_citygml_7_op/udx/bldg/64414278_bldg_6697_op.gml" \
+  -o "$work/64414278_bldg_6697_op.gml"
+printf '%s\n' '01100-bldg-648255' > "$work/tv-tower-id.txt"
+python3 scripts/build_m1.py --input "$work/64414278_bldg_6697_op.gml" \
+  --output-dir "$work/m1" --bbox 141.324 42.974 141.363 43.067 --zooms 16 \
+  --building-ids "$work/tv-tower-id.txt" --prefer-lod2 --gltfpack gltfpack
+python3 scripts/build_m2.py --input-dir "$work/m1" --output-dir "$work/m2" \
+  --variants D --gltf-pipeline gltf-pipeline
+python3 scripts/package_m2_pmtiles.py --input-dir "$work/m2/D" \
+  --output "$work/tv-tower.pmtiles" --metrics "$work/m2/metrics.json" \
+  --m1-metrics "$work/m1/metrics.json" --zooms 16
+```
+
+The run used macOS 27.2.1 arm64, Python 3.9.6, Shapely 2.0.7, GDAL 3.13.1, gltfpack 0.19, gltf-pipeline 4.3.1, PMTiles CLI 1.28.0. The small PMTiles sample is kept in `docs/` so the review page works on GitHub Pages; CityGML, B3DM and intermediate files remain outside Git.
+
+### Next question
+
+The official V3 product has an LOD3-labeled path, yet the tested leaf and tower feature contain no LOD3 geometry. The current official V4 catalog lists building LOD1 and LOD2. Continue checking the official G-space catalog and source meshes for a true TV Tower LOD3 model. If none exists, keep the LOD2 geometry as the honest Sapporo showcase and test the next best official detail source before expanding this path.
+
+## E030 — LOD2 in the downtown Sapporo map
+
+Rebuilt the E023 nine meshes for the Pages map with the E025 stable-plane check. Use the E023 bounds, source files and D build commands. The input digest and all 55 z16 tile addresses match E023. All 14,067 buildings converted. The map now has 1,252 LOD2 buildings and 12,815 LOD1 buildings. Two degenerate LOD2 solids used LOD1. This brings the additional 430 LOD2 solids from E025 into the viewer.
+
+Compared oriented triangles before Draco encoding in owner tile `16/58501/24065`. For each OBJ face, read the three tile-local vertex coordinates, rotate the indices to a common first vertex, and count duplicates. All **1,304 of 1,304** triangles in the E029 tower mesh occur in the rebuilt tile. The earlier E023 OBJ matched zero. The rebuilt tile holds 165 LOD2 and eight LOD1 buildings. [Open the tower in its city block](../docs/citywide.html?city=sapporo#map=17.5/43.06112/141.35643/-25/60).
+
+The archive contains **1,137,787 B** (1.09 MiB), including **1,137,208 B** of GLB. Median / P95 / maximum payloads are 19,312 / 50,192 / 71,552 B. All 55 archived payloads matched their Draco GLBs byte for byte. PMTiles SHA-256 is `45ed44f27b3995869e7f7bf55e7dfc435f224c96f3795a564057f9a99105531c`.
+
+## E031 — Isolated rebuild and camera bearing checks
+
+Ran `scripts/build_citywide_d.py` twice with the same output paths and a fresh intermediate directory for each run. Input was Muroran mesh `63403777_bldg_6697_op.gml`, with bounds `140.970 42.311 140.973 42.314`. The first run contained 275 buildings in four z16 tiles (15,669 B). The second kept 275 buildings in one z15 tile (12,522 B). The z15 archive contained only the new tile. Both archives passed PMTiles verification and the payload checks. An archive zoom outside the build zooms was rejected. The local 100-file official cache matched the E013 combined digest.
+
+Evaluated the viewer's eye calculation with a flat target and checked the displacement at bearings 0°, 90°, 180° and 270°. It now points behind the view in all four cases. This check covers the direction of the estimated eye. Browser terrain clearance and contact with PLATEAU geometry still need review.
+
+## E032 — Sapporo corridor delivery baseline
+
+The 33-mesh corridor archive covers 42,006 buildings in 173 z16 tiles. It passed `pmtiles verify`. The file is 2,620,621 B, with SHA-256 `0b05d89784f71b920263fd42e902a91147df16d92211354d4afab8b046beaeea`.
+
+Used the existing corridor viewer on local HTTP with a new PMTiles URL query on each navigation to avoid reusing cached archive responses. Measured once per view in a 1280 × 720 browser. Request count and HTTP body size come from Resource Timing for the PMTiles URL. The viewer times parsing and Draco decode together, and records elapsed time at layer completion before the next paint. Basemap and library caches were uncontrolled.
+
+| View hash | PMTiles requests | HTTP body | Parse and Draco | Layer ready from navigation |
+| --- | ---: | ---: | ---: | ---: |
+| `#map=17/43.06112/141.35643/-25/60` | 174 | 2.51 MiB | 0.367 s | 2.150 s |
+| `#map=17/42.993/141.351/-25/60` | 174 | 2.51 MiB | 0.513 s | 1.888 s |
+
+Both views request the whole z16 tier. Use these cameras to compare a viewport selection with a margin for buildings owned by neighboring tiles. The timings are local observations. Remote latency and first visible paint remain unmeasured.
+
+### Source Cooperative publication
+
+On 2026-12-06 JST, the verified 2,620,621-byte archive was published at [sapporo.pmtiles](https://data.source.coop/smartmaps/foil4gr1/murorantiles/sapporo.pmtiles). Downloaded bytes match the local SHA-256 above. An HTTPS request for bytes 0–126 with the GitHub Pages origin returned HTTP 206, the expected total size, an ETag and CORS access. Future updates replace this object at the same URL.
+
+The local HTTP viewer read the published HTTPS archive directly and rendered the TV Tower view. One navigation made 174 archive requests, decoded 2.50 MiB of GLB in 0.586 s and prepared the building layer after 37.432 s. Cross-origin Resource Timing did not expose the HTTP body byte count. This single run shows the cost of loading the full tier with sequential requests. It does not establish typical Source Cooperative latency.
+
+## E033 — Sapporo viewport loading on Source Cooperative
+
+The isolated `codex/muroran-follow-review` worktree serves `docs/sapporo-sample/viewport-review.html` on local HTTP. It uses the E032 HTTPS archive and tile index. The viewer selects z16 owner tiles that intersect the MapLibre viewport bounds, plus one tile on each edge. In the 173 pre-Draco OBJ tiles, the largest vertex overhang was 0.4779 tile widths beyond its owner tile, measured on the horizontal tile axes. The margin covers this sample's owner overhang. It does not account for all tilted views, tall roofs or future datasets.
+
+The queue starts nearby tiles first, limits active tile jobs to six and uses two Draco workers. The map draws ready tiles as they arrive, keeps tiles also wanted by the next view and asks PMTiles to abort obsolete requests. Decoded meshes that leave the viewport selection are disposed. The experiment has no offscreen mesh cache. This corridor uses a single data zoom. Cross-zoom replacement remains a separate check.
+
+At 1280 × 720, one round trip visited the E032 views in the same page. The viewer used a fresh archive query on the first view. The following request counts are browser resource entries and may include HTTP cache hits. GLB bytes are the payload bytes handed to the viewer. They exclude PMTiles directory reads and HTTP overhead.
+
+| View | Tiles | Requests | GLB payload | New decodes | Parse and Draco | Selection ready |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| TV Tower, first view | 20 | 21 | 509.05 KiB | 20 | 0.144 s | 6.746 s |
+| Makomanai | 28 | 28 | 283.12 KiB | 28 | 0.059 s | 4.491 s |
+| TV Tower, return | 20 | 20 | 509.05 KiB | 20 | 0.192 s | 0.282 s |
+
+Both views rendered buildings. The first TV Tower view used 88% fewer archive requests and about 80% less GLB payload than the E032 full-tier run. The E032 37.432 s starts at navigation. E033 starts when the selection is made, so their elapsed times are not a controlled speed ratio. The return decoded 20 meshes again, but its short response suggests a warm HTTP cache. No cross-origin network byte count, first visible paint, GPU memory peak or rapid-pan cancellation rate was measured.
+
+Keep the first implementation without an offscreen cache. Test a small cache of decoded meshes in a closer repeat-pan scenario with decoded-byte accounting before choosing a default. Source Cooperative request order and bounded concurrency were adapted from [Dorayaki](https://github.com/dwg7/dorayaki/blob/5d9ca6f1d9f38961b06df801b7952bb70b625aeb/demo/src/tile-streamer.ts).
+
+## E034 — Reuse decoded meshes on short pans
+
+Compared the published E033 logic against a local preview that keeps decoded offscreen meshes, with an 8 MiB geometry budget and a limit of 24 tiles. Measured on a 1280 × 720 browser using the Source Cooperative archive. Each condition started on a new page with a fresh archive query. The sequence was A–B–A–B–A, waiting for the selected tiles after each move. A is `#map=17/42.993/141.351/-25/60`. B is `#map=17/43.002/141.351/-25/60`. A and B held 28 and 27 tiles.
+
+| Condition | First view requests | First move to B requests | Next three revisits: requests / decodes | Peak retained geometry |
+| --- | ---: | ---: | ---: | ---: |
+| No offscreen cache | 28 | 9 | 29 / 29 | 0 B |
+| Offscreen cache | 28 | 9 | 0 / 0 | 1,000,536 B |
+
+Without the cache, the four moves after A took 5.757 s in total to prepare their selected sets. With the cache, they took 1.515 s. These are single runs and may include network variation. Counts include browser resource entries and do not isolate CDN bytes. Geometry memory is the size of distinct typed-array backing buffers within each retained GLB scene. This does not measure GPU allocation, browser working set or frame time. A smaller candidate budget of 2 MiB and 16 offscreen tiles would cover the observed 10 returning tiles, subject to broader checks.
+
+PR #7 deployed the 2 MiB and 16-tile cache. A short round trip in Pages returned four tiles from the cache with zero new requests or decodes.
+
+## E035 — City Hall eye clearance and plaza framing
+
+Sampled the unshifted Michiyuki v0.1.0 eye shot at 50 Hz using `compileTour` and `eyeOf`. Intersected consecutive eye positions with the pre-Draco z16 owner mesh triangles in the nine tiles along and around the route. Of those, 42 faces had bounds intersecting the path's horizontal rectangle. The 2,605 sampled path segments had zero triangle intersections. Minimum vertical clearance above a sampled roof was 2.018 m. Unshifted Mapterhorn z15 Terrarium gave a minimum ground clearance of 1.977 m and no missing samples. The check uses modeled surfaces and line segments between samples. It does not measure the browser camera or unmodeled objects.
+
+A second plan used a 30° roof pitch, a 72° plaza pitch and 354° final bearing toward City Hall. The first and roof holds were shortened to one second each. Michiyuki compiled the turn and descent to 34.8 s, up from 25.4 s. Total time was 58.5 s, up from 52.1 s. Peak yaw rate was 14.91°/s. The sampled candidate had zero mesh intersections and the same minimum roof and ground clearances.
+
+In the local MapLibre 6.20.0 viewer, City Hall filled the final paused frame. At 55 s during playback only its upper part was near the frame edge. When playback completed, the view jumped to the paused composition. Michiyuki restores MapLibre center ground clamping at end, which is a candidate cause. Confirm the browser pose and end behavior before selecting the final framing. The longer look-back remains a trial option.
+
+## E036 — City Hall plaza cut and final pose
+
+The local trial compares the E035 continuous turn with a cut after landing. Both use Michiyuki v0.1.0 (`b526331c3adf6e805879939b95723bdc3f73523f`) and unshifted Mapterhorn terrain. The cut version keeps the 25.4 s descent and runs for 50.1 s, compared with 58.5 s for the continuous turn. At 47.1 s the camera cuts from the landing pose at 4.4 m elevation to a three-second hold at 38.4 m elevation. The hold looks toward City Hall at bearing 354° and pitch 61°. The camera has the same longitude and latitude in both shots. A first trial at 18.4 m elevation and 72° pitch showed the façade but cropped most of the roof. The higher cut shows both in the 1280 × 720 test view. The continuous turn still leaves much of the last frame to the ground.
+
+The viewer now holds MapLibre ground clamping off through an eye scene and its final pose. A route change or manual map input restores the previous setting. In the local MapLibre 6.20.0 viewer, the cut's paused preview and the completed run both returned `#map=19.25/42.3153614/140.9737389/-6/61`. Both showed the roof and façade on inspection. A cropped screenshot taken immediately after completion returned a blank map once. Subsequent inspection showed the expected map. Frame-by-frame continuity is unmeasured.
+
+The final shot is a separate static eye plan. The cut is intentional, and Michiyuki's `check().flight.cuts` returned an empty list for these concatenated shots. Preserve the E035 distinction between sampled mesh clearance and browser observation. This experiment covers the plaza variant. The library roof route is a separate plan.
+
+## E037 — Higashi-Muroran street run
+
+Tested whether the main line's low, forward view also works on a road with buildings on both sides. The local review page adds one route. It uses the GSI [optimal vector tiles](https://github.com/gsi-cyberjapan/optimal_bvmap), the source data behind bvmap-koicha, at `https://cyberjapandata.gsi.go.jp/xyz/optimal_bvmap-v1/16/{x}/{y}.pbf`. Read `RdCL` at x58434–58442 and y24241–24246. Keep code 2701 at level 0, national and prefectural roads in the 13–19.5 m and 19.5 m or wider classes. Join equal vertices in the global tile grid and take the shortest path between the chosen vertices `141.02256641,42.34212883` and `141.03105828,42.34586973`. The review worktree stores the 23 points in `docs/higashi-muroran-road.json`.
+
+The polyline is 830 m. Playback takes 55 s at 1×, about 15.1 m/s. The eye follows the centerline at a target height of 7 m above terrain and looks 24 m ahead. At 50 Hz the offline z15 Mapterhorn sample gave 2.50–2.94 m ground elevation with no missing samples. Peak sampled turn and vertical speeds were 11.7°/s and 0.68 m/s. These are path estimates. They do not measure the actual browser trajectory or collisions.
+
+Chrome at 1280 × 720 completed the route at 4×. Start, middle and end views showed z16 GLB buildings. At 73° pitch, the road occupied most of the picture. At 82°, façades and the skyline stayed in view in the checked frames. The local review menu omits the City Hall continuous turn and plaza cut. The main line remains the reference. Its tunnel portals and bridge decks need separate review because surface elevations cannot locate either deck or track.
+
+### Heading filter
+
+The road view now takes its heading from a 64 m chord, normally 20 m behind to 44 m ahead of the camera. Slide the whole chord inside the route at either end. The eye stays on the same centerline, at the same speed and height. The heading depends on distance, so seeking uses the same rule as playback.
+
+Sampled both heading rules at 50 Hz along the same 55 s route, using bearings in the local Mercator plane. Replacing the 24 m forward chord reduced peak turn rate from 11.72°/s to 5.57°/s and RMS turn rate from 2.43°/s to 1.42°/s. The largest heading difference was 6.67°. These are offline calculations. The local browser completed playback at 1× and returned to the start on seek.
+
+The product viewer now offers the smoothed street run alongside the landmark and railway routes. The old City Hall plaza scene was removed from the product menu. On local HTTP, the road run finished at 4×, the railway run started from a seek at 37.5%, and the landmark route accepted a seek after switching from the railway.
+
+## E038 — Sapporo citywide source inventory and west pilot
+
+The official [Sapporo FY2020 PLATEAU catalog](https://www.geospatial.jp/ckan/dataset/plateau-01100-sapporo-shi-2020) links the V4 CityGML ZIP, product specification 4.1. HTTP 206 gives 2,718,857,710 B and ETag `335f77f5ed06185867c8c1c37ad7d762`. The 631,256 B central directory lists 604 building GML files under `udx/bldg/`. They total 363,103,815 compressed bytes and 8,081,308,748 expanded bytes. The inventory counts the vendor's members. It does not imply that every building in the municipality is modeled.
+
+Used HTTP ranges to extract the building GML members and checked lengths and ZIP CRCs. Reused 33 corridor files that passed both checks. The full ZIP and texture directories were not needed for this input cache. Keep the inputs and intermediates on the external SSD. The local working set is `/Volumes/dorayaki/murorantiles-sapporo-citywide`.
+
+A separate streaming XML pass found 646,474 unique building IDs, each with an LOD0 roof edge and LOD1 solid element. It found 3,649 LOD2 solid elements. The combined input SHA-256 is `8e94d3ffb5e8f0b3bea9bbaa4a529f81287fb0572f4f0a29f86845809d11f103` (filename, NUL and binary digest in filename order). The element counts do not measure validity.
+
+The west pilot used 18 source meshes with prefixes `6441313`, `6441314` and `6441315`, 20,163,695 B of CityGML. The WGS84 bounds were `141.129611675 42.941645358 141.249967814 42.966784664`. Ran `build_m1.py --zooms 16 --prefer-lod2`, then `build_m2.py --variants D` and `package_m2_pmtiles.py`. Python 3.9.6, gltfpack 0.19 and gltf-pipeline 4.3.1 ran on the 8 GiB Mac. M1 took 6.79 s and peaked at 64,389,120 B RSS. All 2,006 selected buildings rendered at LOD1. The 61 tiles made a 142,037 B PMTiles archive, verified byte for byte. Median, P95 and maximum payloads were 1,768, 5,224 and 11,920 B. The local viewport reader showed 3D buildings in Toyotaki. The frame at `#map=16.6/42.95039/141.23749/-20/52` selected 31 tiles and decoded 80.48 KiB in 0.327 s once.
+
+The west pilot also ran `build_m2_matched_mvt.py --zoom 16 --minimal-properties --match-m1-metrics` against the same 2,006 building IDs. The MVT used LOD0 footprints with the same LOD1 base and height. It made 64 tiles and a 77,153 B archive. The D archive is 84.1% larger on this sample. The geometry differs and tippecanoe may place a footprint in more than one tile.
+
+## E039 — One official Sapporo texture in Draco GLB and PMTiles
+
+The E038 ZIP lists 3,649 JPEGs under `udx/bldg/` totaling 242,279,646 B. That is the size of the source JPEG files, before any re-encoding or duplication across XYZ tiles. It is not a textured archive estimate. The E029 TV Tower LOD2 solid resolves 691 polygons. The CityGML `ParameterizedTexture` links 690 to `64414278_bldg_6697_appearance/sapo0003.jpg` and identifies the UVs by ring ID. No target matched the tower's LOD1 polygon IDs in that mesh. The original JPEG was 1024 × 512, 124,670 B, SHA-256 `16a9b88fced280c5916f44cc4ab8cc982bcb2a109b2a7ac16641afe7b00e879d`.
+
+Across the full cache, all 3,649 LOD2 buildings had at least one same-file polygon ID linked to a texture with ring UVs. Of 173,180 identified LOD2 surfaces, 167,931 matched. Three buildings had every identified surface matched. The texture target check establishes links, not UV validity or image quality for every building. These buildings are 0.56% of the input building count.
+
+Reused the E029 XYZ origin and triangulation. The pilot carries ring UVs onto 1,276 triangles and uses a plain material on 28 triangles. Wrote OBJ and MTL for gltfpack 0.19 (`-noq`), ran gltf-pipeline 4.3.1 (`-d --draco.quantizePositionBits 14`), and packaged the result as the existing GLB payload type. The GLB carries Draco geometry, `TEXCOORD_0`, a base-color texture and the JPEG in a binary buffer view. The PMTiles writer verified the payload byte for byte.
+
+| TV Tower only | GLB payload | PMTiles |
+| --- | ---: | ---: |
+| E029 shape only | 3,656 B | 4,066 B |
+| E039 original JPEG | 132,888 B | 133,299 B |
+| E039 512 × 256 JPEG | 70,152 B | 70,563 B |
+
+The JPEG accounts for 94% of the textured GLB payload. The local browser showed the tower photo from the same PMTiles read path after preserving its GLB material. The stock product viewer replaces that material with steel. The one-tile local run reported 0.088 s for GLTFLoader parsing and decoding, including image load. Texture fidelity for other buildings, GPU allocation and dense-view rendering were not measured. Test smaller images on a mixed block before choosing a wider texture policy.
+
+Re-encoded the same photo at 512 × 256 with `sips -Z 512 -s formatOptions 80`. Both Draco geometry buffer views are byte-identical to the original resolution variant. The resized archive is 47% smaller. At the same z16.9 camera, the browser still showed the tower lattice. Close-view image quality and other texture atlases remain open.
+
+### Texture size by display zoom
+
+The single-tower viewer selects the 512 px atlas below display z17.5 and the 1024 px atlas at or above z17.5. Both archives expose the same z16 XYZ tile with the same geometry. The viewer keeps the previous scene until the replacement has loaded and decoded. Tested at 1280 × 720, from z16.9 to z17.9 and back with the zoom buttons. The stats changed from 68.51 KiB to 129.77 KiB and back to 68.51 KiB. These numbers are GLB payload sizes. The upward swap loads the whole large GLB, so a complete first low-to-high visit can handle more GLB bytes than a high-only visit. Transfer cache effects and transition frames were not measured. The z17.5 cutoff is for this tower trial. Use visible face size, image detail and request cost to judge other buildings.
+
+### Steel palette
+
+Mapped the official image's luminance to a blue-gray ramp from `#151922` to `#dfe8f5` with Pillow. The framed view at `#map=17.15/43.06137/141.35652/-25/56` showed the lattice and the tower decks in both palettes. Steel reduced the warm contrast with the basemap. The comparison uses a single textured building. It does not establish how a block containing several atlases will look.
+
+| PMTiles | Original color | Steel palette |
+| --- | ---: | ---: |
+| 512 × 256 JPEG | 70,563 B | 38,059 B |
+| 1024 × 512 JPEG | 133,299 B | 101,979 B |
+
+The steel variants use Pillow JPEG quality 80. The full-size color variant keeps the source JPEG and the smaller color variant uses sips. This is a comparison of the actual trial payloads, not a test of color at matched encoder settings. The local palette button swaps the texture GLB without moving the camera. Verified both palettes at each resolution.
+
+## E040 — Sapporo full shape trial at z16
+
+Built all 604 E038 building members on the 8 GiB Mac. Used two concurrent M1 runs with at most 256 MiB of source per batch and the existing LOD2 preference. Merged same-XYZ OBJ faces before Draco encoding. The tile origin is the same for each part of an XYZ address. Of 2,332 tiles, 667 had more than one part. A three-part tile retained all 10,812 triangles after the merge and encode. The largest M1 process RSS was 400,441,344 B. The run reached the package step in 1,536 s, including time waiting for the last source members.
+
+Rendered 646,469 unique buildings: 642,823 LOD1 and 3,646 LOD2. Five source buildings had unusable LOD0 roof-edge footprints and were excluded before mesh conversion. Of the selected buildings, two fell back to LOD1 and none failed the mesh conversion. No textures are in this archive.
+
+The archive is **30,691,841 B (29.27 MiB)**. The median, P95 and maximum payloads are 10,656, 31,464 and 77,696 B. PMTiles verifies, and all archived GLBs match the encoded payloads byte for byte. SHA-256 is `694d54340f780a794e9855cc0686da933b6ac2e625f36a5b83713256917bb8cb`. The archive and matching index are local. The build scripts and official member inventory are in `/Volumes/dorayaki/murorantiles-sapporo-citywide/reproduce`. From the repository root, run `python3 -u /private/tmp/sapporo-citywide-build.py /Volumes/dorayaki/murorantiles-sapporo-citywide` with a fresh shape output directory.
+
+Used the Pages viewport reader from `1f20393` with the local archive. The browser rendered at the TV Tower, Makomanai and the northern city edge. One observation per view at 632 × 805 CSS px:
+
+| Camera | Selected tiles | New GLB payload | View ready |
+| --- | ---: | ---: | ---: |
+| TV Tower, z17 | 30 | 863.37 KiB | 0.374 s |
+| Makomanai, z17 | 28 | 283.12 KiB | 0.290 s |
+| Northern edge, z17 | 20 | 75.77 KiB | 0.398 s |
+| TV Tower, z15.5 | 80 | 1.75 MiB | 0.488 s |
+| TV Tower, z13.8 | 511 | 9.93 MiB | 2.014 s |
+
+The downtown views use pitch 60° and bearing −25°. These are local HTTP readings. View ready starts when the viewport selection is made. The payload column excludes archive directory and HTTP overhead. Remote latency and the visual benefit of 3D at z13.8 remain open. It is costly to serve z16 meshes directly at that display zoom.
+
+### Matched MVT control
+
+Ran `/private/tmp/sapporo-citywide-mvt.py` against the same source archive. It combines the rendered building IDs, base elevations and LOD2 rejection lists from the 32 M1 manifests, then calls `build_m2_matched_mvt.py --zoom 16 --minimal-properties --match-m1-metrics`. The control matched all 646,469 building IDs and their solid base elevations. It keeps LOD0 roof-edge footprints and uses only `base_z` and `height` from the matching solid. The formats represent different shapes. MVT may place a footprint in multiple tiles.
+
+| z16 archive | Tiles | PMTiles | Tile median / P95 / max |
+| --- | ---: | ---: | ---: |
+| A, minimal extrusion | 2,376 | 20,916,712 B (19.95 MiB) | 7,134.5 / 21,886 / 29,512 B |
+| D, solid GLB | 2,332 | 30,691,841 B (29.27 MiB) | 10,656 / 31,464 / 77,696 B |
+
+D is 46.7% larger in this citywide comparison. The control archive passed PMTiles verification and has SHA-256 `8f63d00e9cfc7e9db4d06a7eba24e9e9377fe415b5c2fd53037a0112fa1eaf0c`. Extraction and GeoJSON writing took 698.9 s, Tippecanoe took 21.4 s, and packaging took 0.3 s. Both are shape-only archives. D retains the LOD2 solid detail where available.
+
+## E041 — A textured tower in the citywide scene
+
+The E040 viewport reader loads the shape archive for Sapporo and selects a steel replacement for XYZ `16/58501/24065` when that tile is visible. The trial uses shapes below display z16.5, a 512 × 256 JPEG from z16.5, and 1024 × 512 from z17.5. Both image resolutions use the same data zoom and the same D027 palette. The previous tile stays visible until the replacement is ready. A missing replacement on a cold view falls back to the shape tile. Textured meshes bypass the geometry-only offscreen cache and dispose their textures when removed.
+
+Identified the tower triangles from the E039 one-building OBJ by oriented vertex triples rounded to six decimal places in the owner's local coordinate system. Matched all 1,304 triangles. Replaced them in the owner OBJ, leaving 24,214 triangles for the surrounding 172 buildings. Each final Draco GLB has 25,518 triangles in two material primitives and one embedded JPEG. Packaged both replacement GLBs as one-tile PMTiles and verified their payloads byte for byte.
+
+| Owner tile | GLB payload | Replacement PMTiles |
+| --- | ---: | ---: |
+| Shape only | 45,184 B | Part of E040 |
+| Steel 512 | 79,688 B | 80,099 B |
+| Steel 1024 | 143,608 B | 144,019 B |
+
+At `#map=17.1/43.06137/141.35652/-25/56`, the same 20 tile addresses rendered for the shape control and the integrated 512 px view. New GLB payload was 707.41 KiB for the control and 741.10 KiB for the integrated view. The chrome browser displayed the tower against surrounding steel material. Tested a z17.1 → z18.1 → z17.1 → z16.1 round trip, and a cold load with the replacement archive absent. The warm 512 → 1024 switch decoded one tile, and the missing archive kept all 20 tiles visible via the shape fallback. These are local observations. Frame-by-frame transition and texture memory were not measured.
+
+The reproducible pilot files are under `/Volumes/dorayaki/murorantiles-sapporo-citywide/reproduce/texture-integration`. The integration trial textures the TV Tower. The first multi-building texture group should measure material and image counts before expanding to other LOD2 owners.
+
+## E042 — Nine textured buildings in one downtown tile
+
+Extended E041 at XYZ `16/58501/24065`. Selected the TV Tower and the eight nearest LOD2 buildings in that owner tile with distinct single-image CityGML appearances. The selection contains nine official JPEGs from mesh `64414278`. The run matched 3,719 triangles to ring UVs. All four outputs keep the original 25,518 triangles and the same D027 blue-gray palette.
+
+Compared one embedded JPEG per building with one embedded JPEG atlas. Both versions used the same resized image pixels before JPEG encoding at quality 80. The tower gets the top half of the atlas. Four-pixel edge padding separates the image regions. Positions use the same Draco settings. The atlas remaps UVs and shares one textured material. All archives passed PMTiles verification and a byte-for-byte payload check.
+
+| Image tier | Layout | JPEGs / materials | Embedded images | GLB payload | Draws for owner tile / buildings layer |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 512 px | Separate | 9 / 10 | 37,732 B | 102,872 B | 10 / 21 |
+| 512 px | Atlas | 1 / 2 | 39,214 B | 93,408 B | 2 / 13 |
+| 1024 px | Separate | 9 / 10 | 107,455 B | 172,632 B | 10 / 16 |
+| 1024 px | Atlas | 1 / 2 | 114,295 B | 168,496 B | 2 / 8 |
+
+The local viewer used a 1280 × 720 viewport and cameras `#map=17.2/43.06147/141.35689/-25/51` and `#map=18.2/43.06147/141.35689/-25/51`. Counts come from Three.js render calls during the buildings pass. The base map shares the canvas and is outside these counts. The atlas showed the same roof and façade placement in the checked views. Some façades still look soft at close range. Sustained frame time was not measured.
+
+Use the atlas in the local nine-building review. The fixed atlas grid leaves empty space. At 1024 px it contains 1,048,576 pixels compared with 619,760 across the separate images. That would be 4 MiB versus 2.36 MiB as uncompressed RGBA8 before mipmaps. Actual GPU allocation was not measured. Check tighter atlas packing and view memory before expanding across the city. Scripts, source selection, test viewer and archives are in `/Volumes/dorayaki/murorantiles-sapporo-citywide/reproduce/steel-block`.
+
+## E043 — Sapporo, from the street to the hills
+
+The full-city steel preview plays six chapters with Michiyuki v0.1.0 (CC0, commit `b526331c3adf6e805879939b95723bdc3f73523f`). Eye shots frame the Clock Tower, TV Tower, Red Brick Office and Sapporo Station. Follow runs west along Odori Park. The last dolly keeps a downtown point in view while the camera backs toward the Asahiyama side, from 1.45 to 4.20 km from the target. The cuts between chapters are deliberate. The full tour takes 216.9 s at 1×.
+
+Compiled the plan with unshifted Mapterhorn Japan z15 Terrarium tiles at 512 px. Fetch XYZ tiles from `https://stars.optgeo.org/mapterhorn-japan-bridge/15/{x}/{y}` for the bounding box 141.308–141.362° E, 43.034–43.077° N, and save their raw RGB bytes as `{x}-{y}.rgb`. Rebuild with:
+
+```sh
+node scripts/compile_sapporo_tour.mjs /path/to/michiyuki.js /path/to/dem-rgb \
+  docs/sapporo-sample/sapporo-tour-shots.json /tmp/sapporo-tour-samples.json
+```
+
+The compiler records chapter times from the public shot format. The serialized follow motion uses the public schema's units and names. Michiyuki measured a peak of 19.0 m/s in the first five chapters and 145.7 m/s during the pullback. The minimum ground clearance in the 20 Hz samples was 26.0 m. A segment–triangle test across 4,343 within-chapter segments and 57 owner tiles found no building mesh intersections. Where a roof was directly below a sampled camera, the minimum clearance was 9.9 m. These checks use the sampled DEM and the available PLATEAU geometry.
+
+The full-city review uses the E040 viewport reader and E042 steel replacements. It limits tile-selection updates to about once per 220 ms in motion. In the 632 × 805 browser view, chapter selection and scrubbing worked, and a 4× run reached the last frame. The opening used 12 tiles and the last frame had 897 tiles loaded. The Clock Tower can still be partly hidden by a nearer building in the opening view. Frame time and memory during the pullback still need measurement.
+
+## E044 — A street connection between Sapporo chapters
+
+Read `RdCL` from six GSI optimal vector tiles at z16, x58499–58500 and y24063–24065, using GDAL's MVT reader. Kept level 0 roads in the 13–19.5 m and 19.5 m or wider categories. Joined vertices rounded to 0.1 m in Web Mercator, then chose the shortest path between vertices near the Red Brick and station camera poses. The test endpoints were 141.349575° E, 43.064162° N and 141.351338° E, 43.069833° N. The route has 23 vertices, covers 1,105 m and has three turns close to 90°.
+
+At about 1 m sampling and 12 m above the unshifted E043 DEM, the original road path had zero segment–triangle hits in 1,115 segments. A 647 m straight line between the same endpoints at the same height above terrain produced 16 segment–tile hits. These are intersection flags and can count the same building more than once. The test covers the available PLATEAU mesh. Rounded corners, the links to the camera poses and playback remain to be checked.
+
+Tested a raw Michiyuki `eye` shot with a 90° bearing change over 9 s. The sampled eye held the same position and altitude at the start, middle and end. Try this at one marked intersection where the pan can reveal the next subject. Use Odori's street axis for the long glide, and reframe the station as an approach from the south plaza.
+
+## E045 — Stop or roll at Odori
+
+Built a continuous three-chapter flight in the full-city steel preview. The first leg runs east on the straight north-side street axis of Odori Park. The turn leads onto Sapporo Ekimae-dori. A separate pan down the Kita 3-jo axis reveals the Red Brick Office in both versions. The last shot follows the station street north, rising to frame the south plaza and station roof together. The two versions share the same subjects and station framing.
+
+The plan simplifies the flat, straight `RdCL` centerlines from GSI optimal vector tiles at z16. The source tiles span x58498–58500 and y24064–24066. The motion uses Michiyuki `track` on the street and `eye` for fixed pans and the final rise. Reuse the E043 module and DEM. Pass `stop` or `roll` as the fifth argument to `scripts/compile_sapporo_tour.mjs`, after the samples output. In the local full-city viewer, set `?corner=stop` or `?corner=roll` to select the corresponding shot JSON.
+
+| At Odori and Ekimae-dori | Tour duration | Peak bearing rate in Odori chapter | Mesh intersections |
+| --- | ---: | ---: | ---: |
+| Stop and pan 90° in 12 s | 203.8 s | 22.2°/s | 0 in 4,078 segments |
+| Slow through a 15 m rounded turn | 189.1 s | 16.6°/s | 0 in 3,784 segments |
+
+The 20 Hz path samples include joins. Both variants had a minimum terrain clearance of 21.8 m and zero position gaps at shot boundaries to the displayed precision of 0.01 m. The mesh check used 21 available PLATEAU owner tiles. Bearing rates come from Michiyuki's flight check. The track still has brief acceleration peaks around 17–18 m/s². Browser spot checks covered the approach to the corner, the Red Brick pan and the station frame. The rolling turn keeps the street flight moving and has a lower peak yaw rate. The fixed pan suits the Red Brick reveal. This trial covers three chapters of the wider tour.
+
+## E046 — The downtown street tour
+
+Used the rolling corner in the downtown Sapporo map. Kept the 15 m corner radius and 17 m/s cruise limit. Reduced the track's planned acceleration from 1.8 to 0.65 m/s² and the heading limit from 12 to 8°/s. Raised the sightline while keeping the street camera at the same height. The straight view now uses about 79° of pitch, up from 74°. The Red Brick pans take 15 s each, up from 13 s.
+
+| Rolling corner | E045 | E046 |
+| --- | ---: | ---: |
+| Tour duration | 189.1 s | 220.9 s |
+| Peak bearing rate in Odori chapter | 16.6°/s | 11.0°/s |
+| Peak acceleration in Odori chapter | 17.1 m/s² | 10.2 m/s² |
+| Minimum terrain clearance | 21.8 m | 21.8 m |
+
+Bearing and acceleration figures use Michiyuki's flight check. The acceleration peak still exceeds the input limit on its sampled track. The 20 Hz mesh audit found zero intersections in 4,420 segments against 21 available PLATEAU owner tiles. The standard Sapporo page loaded the pinned Michiyuki v0.1.0 module from jsDelivr. Checked the rolling corner at 1× and reached the station in a 4× run. The stopped comparison and the earlier six-chapter plan remain available for local review.
+
+The first run exposed a coverage gap at the station. The small downtown archive listed the right XYZ addresses, but the source cut omitted buildings at its northern edge. Replaced three payloads, `16/{58499,58500,58501}/24064`, from the E040 citywide shape archive. Extracted the two sources with `pmtiles tile` and built the 55-tile archive and index with `scripts/package_m2_pmtiles.py`. The other 52 payloads are byte-identical to the previous downtown archive. The archive grew from 1,137,787 to 1,196,804 bytes, SHA-256 `04004f16ef029ac45edcfc13f64afd5332dba172657e7634bd266ebeb8662d95`. Verified the package and checked the station framing again in the browser. The station roof, façade and the south plaza structures now appear in 3D.
+
+## E047 — One flight from the Clock Tower to Asahiyama
+
+Linked six chapters on the full-city steel preview. The Clock Tower opens from the southwest across the street. The TV Tower holds its full height in frame before the camera backs west, still looking east, and drops to join the Odori street run. That run keeps the E046 rolling corner and Red Brick pan. From the station plaza, a Michiyuki traverse shifts the gaze toward downtown and joins the final dolly at the same camera center, range, pitch and bearing. The dolly backs toward Asahiyama. The full route takes 580.9 s at 1×.
+
+Use the E043 module and DEM and set the compiler's fifth argument to `long`:
+
+```sh
+node scripts/compile_sapporo_tour.mjs /path/to/michiyuki.js /path/to/dem-rgb \
+  docs/sapporo-sample/sapporo-tour-linked.json /tmp/sapporo-tour-linked-samples.json long
+```
+
+The compiler checks eye position, pitch and bearing at every shot boundary. The largest eye gap rounded to 0.00000 m. The camera reference point changes at the two street-track joins because track and eye shots use different look distances. The altitude and view direction match there. The mesh audit included each join and found zero intersections in 11,623 sampled segments across 56 owner tiles. Minimum terrain clearance was 21.8 m. Where a roof lay directly below a sampled eye, the minimum clearance was 10.1 m.
+
+In the local preview, `?tour=linked` selects the composed shot file. Checked the Clock Tower, TV Tower and street entry on screen, then ran all six chapters at 4× without seeking. The player reached the panorama and reported completion. The final 632 × 805 view had 897 z16 tiles loaded. E048 measures frame time and memory.
+
+## E048 — Sapporo street and panorama rendering
+
+Measured the E047 full-city route on Apple M1 with the Codex in-app Chromium browser (Chrome 158 user agent, ANGLE Metal), MapLibre GL JS 6.20.0 and Three.js 0.186.1. The canvas was 632 × 805 CSS pixels and 1264 × 1610 drawing-buffer pixels. Used the same z16 archive, default 2 MiB/16-tile retention and steel texture settings as E047.
+
+Ran each case twice. After the starting view settled, forced repaints for 5 s in the fixed views and played at 1× for 12 s in the moving views. The fixed Odori and final views were at 250.0 and 580.9 s. The growing and late dolly runs started at 528.9 and 563.9 s. This measures the settled starting views and subsequent motion. Cold-start time and browser or GPU process memory remain unmeasured.
+
+| View | Resident tiles | Active geometry | Map render interval p50 / p95 | Buildings CPU p50 / p95 | Buildings GPU p50 / p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Odori, fixed | 16 | 5.48 MiB | 16.7–16.9 / 18.9–19.1 ms | 0.2 / 0.3 ms | 3.56–3.58 / 4.75–5.20 ms |
+| Dolly, adding tiles | 708–835 | 82.96–100.02 MiB | 16.6–16.7 / 18.2–18.8 ms | 1.4–1.5 / 1.8–2.5 ms | 5.51–7.43 / 7.26–11.14 ms |
+| Dolly, late | 897 | 109.54 MiB | 16.7 / 18.3–18.4 ms | 1.6–1.9 / 2.1–2.7 ms | 6.74–8.15 / 8.85–10.68 ms |
+| Panorama, fixed | 897 | 109.54 MiB | 16.7 / 17.6–17.8 ms | 1.6–1.9 / 2.0–2.5 ms | 5.76–7.68 / 7.49–10.04 ms |
+
+Ranges give the two run results. There were 300 map intervals per fixed run and 720 per moving run. The longest map interval was 28.3 ms. The growing dolly reached six concurrent tile jobs and no failed tiles. At the fixed panorama the buildings pass issued 344 draw calls and about 2.04 million triangles, versus 11 calls and about 218,000 triangles at Odori. Three.js reported 344 geometry objects with GPU allocations at the panorama. The CPU-side decoded arrays cover all 897 resident tile groups.
+
+The map interval is the time between MapLibre render events. Buildings CPU duration covers transforms and the Three.js render call. The GPU pass uses `EXT_disjoint_timer_query_webgl2` every fourth building frame. CPU and GPU timings can overlap. Active and retained bytes sum decoded vertex and index ArrayBuffers, sampled every 200 ms. The largest separate retention value was 1.85 MiB during the growing dolly. The Odori steel image adds a 4.00 MiB RGBA8 base-level estimate. The footprint excludes mipmaps, renderer and worker overhead, basemap assets and actual GPU memory.
+
+The local probe is `scripts/sapporo_render_probe.mjs`. The review copy calls `begin(gl)` before the building transform and `end(gl, frame, renderer.info)` after the draw. It passes real tile-buffer counts and Michiyuki positioning and playback callbacks to `run`. On the local review server use `/docs/sapporo-render-bench.html?tour=linked` and add `&motion=expanding` for the growing view. The probe reports JSON and is outside the product page.
+
+## 2026-12-08 — Sapporo full-city texture release
+
+Published the FY2020 Sapporo z16 Draco GLB archive to [Source Cooperative](https://data.source.coop/smartmaps/foil4gr1/murorantiles/sapporo.pmtiles), replacing the earlier corridor archive at the same path. The archive contains 2,332 tiles, 45,712,728 B of tile payload and 45,717,993 B total (43.60 MiB). SHA-256: `791fd6c9fc6ea07594b701396857ce169fa8b834d3ecd15c576347cab05e5ace`. The manifest in `docs/sapporo-sample/sapporo-citywide-data.json` pins this hash as its version and records the same archive size and payload total.
+
+Verified the object size and ETag with an HTTPS HEAD request, then requested bytes 0–126 and received HTTP 206 with the expected archive total. A request using the GitHub Pages origin received `Access-Control-Allow-Origin: *`. The returned prefix matched the local archive. No PMTiles client path or archive format changed.
+
+The viewer now reads the full-city manifest, selects the viewport plus one tile of margin, and retains the previous tile groups until the replacement selection is ready. In the local browser review at 1280 × 805, the initial z16 view selected 80 tiles (11.28 MiB payload; parse+Draco 0.518 s). After a northeast pan it selected 81 tiles (11.67 MiB; 0.602 s). Buildings and steel textures remained visible. These are local decode measurements; network transfer time, cold-load duration and lower-memory-device behavior remain unmeasured.
+
+Future releases should replace the archive and its manifest version together, then verify byte ranges and a fresh browser load. The downtown 55-tile archive remains a small local review artifact.
