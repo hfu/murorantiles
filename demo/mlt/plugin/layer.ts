@@ -9,6 +9,7 @@ import { decodeMesh, type Address } from './decode';
 type Options = {
   url: string;
   mlt: boolean;
+  terrain: boolean;
   preserveMaterials?: boolean;
   palette: Record<string, string> & { default: string };
 };
@@ -56,7 +57,8 @@ export function meshLayer(options: Options) {
   key.position.set(-2, 4, -1);
   scene.add(key);
   const metrics = { decodeMs: 0, parsedTiles: 0, activeTiles: 0, decodedTileBytes: 0, uploadedBytes: 0,
-    mltFeatures: 0, mltTriangles: 0, uploadSubmitCalls: 0, uploadSubmitMs: 0, firstUploadFrameMs: 0, drawCpuMs: 0, drawCalls: 0, triangles: 0 };
+    mltFeatures: 0, mltTriangles: 0, terrainPlaced: 0, flatFallbacks: 0,
+    uploadSubmitCalls: 0, uploadSubmitMs: 0, firstUploadFrameMs: 0, drawCpuMs: 0, drawCalls: 0, triangles: 0 };
   let renderer: THREE.WebGLRenderer;
   let map: maplibregl.Map;
 
@@ -74,28 +76,25 @@ export function meshLayer(options: Options) {
 
   async function setTiles(addresses: Address[], signal: AbortSignal) {
     const wanted = new Set(addresses.map(address => address.join('/')));
-    for (const [id, group] of tiles) {
-      if (!wanted.has(id)) {
-        disposeTile(group);
-        tiles.delete(id);
-      }
-    }
+    const staged = new Map<string, THREE.Group>();
     let next = 0;
     async function load() {
       while (!signal.aborted && next < addresses.length) {
         const xyz = addresses[next++];
         const id = xyz.join('/');
-        if (tiles.has(id)) continue;
+        if (tiles.has(id) || staged.has(id)) continue;
         const tile = await archive.getZxy(...xyz, signal);
         if (signal.aborted) return;
         if (!tile) throw new Error('Missing tile ' + id);
         metrics.decodedTileBytes += tile.data.byteLength;
         const started = performance.now();
-        const decoded = options.mlt ? decodeMesh(tile.data, xyz, partIndex, materials) : await gltf.parseAsync(tile.data, options.url);
+        const groundAt = options.terrain && options.mlt ? (lngLat: [number, number]) =>
+          map.queryTerrainElevation(lngLat, { exaggerated: false }) ?? null : undefined;
+        const decoded = options.mlt ? decodeMesh(tile.data, xyz, partIndex, materials, groundAt) : await gltf.parseAsync(tile.data, options.url);
         const group = decoded.scene;
         if ('triangles' in decoded) {
-          metrics.mltFeatures += decoded.features;
-          metrics.mltTriangles += decoded.triangles;
+          group.userData.mltFeatures = decoded.features;
+          group.userData.mltTriangles = decoded.triangles;
         }
         metrics.decodeMs += performance.now() - started;
         metrics.parsedTiles++;
@@ -131,14 +130,41 @@ export function meshLayer(options: Options) {
         const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + 0.5) * span))) * 180 / Math.PI;
         group.userData.origin = maplibregl.MercatorCoordinate.fromLngLat([lng, lat], 0);
         group.matrixAutoUpdate = false;
-        tiles.set(id, group);
-        metrics.activeTiles = tiles.size;
-        scene.add(group);
-        map.triggerRepaint();
+        staged.set(id, group);
       }
     }
+    const results = await Promise.allSettled(Array.from({ length: Math.min(6, addresses.length) }, load));
+    const failed = results.find(result => result.status === 'rejected');
+    if (signal.aborted || failed) {
+      for (const group of staged.values()) disposeTile(group);
+      if (failed && !signal.aborted) throw failed.reason;
+      return;
+    }
+
+    // Keep the current coverage visible until the complete replacement is ready.
+    for (const [id, group] of tiles) {
+      if (wanted.has(id)) continue;
+      metrics.mltFeatures -= group.userData.mltFeatures ?? 0;
+      metrics.mltTriangles -= group.userData.mltTriangles ?? 0;
+      metrics.terrainPlaced -= group.userData.groundedFeatures ?? 0;
+      metrics.flatFallbacks -= group.userData.flatFeatures ?? 0;
+      disposeTile(group);
+      tiles.delete(id);
+    }
+    for (const [id, group] of staged) {
+      if (!wanted.has(id)) {
+        disposeTile(group);
+        continue;
+      }
+      tiles.set(id, group);
+      scene.add(group);
+      metrics.mltFeatures += group.userData.mltFeatures ?? 0;
+      metrics.mltTriangles += group.userData.mltTriangles ?? 0;
+      metrics.terrainPlaced += group.userData.groundedFeatures ?? 0;
+      metrics.flatFallbacks += group.userData.flatFeatures ?? 0;
+    }
     metrics.activeTiles = tiles.size;
-    await Promise.all(Array.from({ length: Math.min(6, addresses.length) }, load));
+    map.triggerRepaint();
   }
 
   const layer: CustomLayerInterface = {

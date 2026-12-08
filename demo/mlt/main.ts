@@ -6,6 +6,7 @@ const area = document.querySelector<HTMLSelectElement>('#area')!;
 const format = document.querySelector<HTMLSelectElement>('#format')!;
 const stats = document.querySelector<HTMLOutputElement>('#stats')!;
 const measure = document.querySelector<HTMLButtonElement>('#measure')!;
+const terrainToggle = document.querySelector<HTMLInputElement>('#terrain')!;
 declare const __ASSETS__: string;
 declare const __WORKER__: string;
 declare const __PAGES__: boolean;
@@ -31,9 +32,11 @@ if (__WORKER__) maplibregl.setWorkerUrl(__WORKER__);
 const map = new maplibregl.Map({
   container: 'map', style: 'https://stars.optgeo.org/style/bvmap-koicha-nightsky', hash: 'map',
   ...view(),
-  attributionControl: { compact: true, customAttribution: 'Building data: MLIT PLATEAU · Muroran FY2022 / Sapporo FY2020' }
+  attributionControl: { compact: true, customAttribution: 'Building data: MLIT PLATEAU · Muroran FY2022 / Sapporo FY2020 · Elevation: Mapterhorn Japan Bridge / GSI Japan' }
 });
 map.addControl(new maplibregl.NavigationControl(), 'top-right');
+const terrainSource = 'mapterhorn-dem';
+const terrain = { source: terrainSource, exaggeration: 1 };
 let current: ReturnType<typeof meshLayer> | undefined;
 let all: Address[] = [];
 let pending: AbortController;
@@ -87,6 +90,7 @@ async function select() {
     ? coop + release + '.pmtiles' + (manifest.version ? '?v=' + manifest.version : '')
     : new URL(stem + '.pmtiles', location.href).href;
   current = meshLayer({ url, mlt, preserveMaterials: texturedD,
+    terrain: terrainToggle.checked,
     palette: mlt ? { default: '#285daa', wall: '#285daa', roof: '#95befa' } : { default: '#a6b5c9' } });
   map.addLayer(current.layer, map.getStyle().layers.find(layer => layer.type === 'symbol')?.id);
   await showTiles();
@@ -97,21 +101,33 @@ function report(metrics: ReturnType<typeof meshLayer>['metrics'], timing?: { fra
   const bytes = (metrics.decodedTileBytes / 1024).toFixed(1);
   const count = metrics.activeTiles;
   stats.textContent = count + (count === 1 ? ' tile / ' : ' tiles / ') + bytes + ' KiB decoded / ' + metrics.decodeMs.toFixed(1) + ' ms';
+  if (format.value === 'mlt') stats.textContent += '\nTerrain placement ' + metrics.terrainPlaced + ' / ' + metrics.mltFeatures +
+    ' buildings / flat fallback ' + metrics.flatFallbacks;
   if (timing) stats.textContent += '\nFrame P95 ' + timing.frameP95Ms.toFixed(1) +
     ' ms / Buildings CPU P95 ' + timing.drawCpuP95Ms.toFixed(1) + ' ms';
 }
 
 function refresh() { select().catch(error => { stats.textContent = String(error); }); }
 map.on('load', () => {
+  map.addSource(terrainSource, {
+    type: 'raster-dem', url: 'https://stars.optgeo.org/mapterhorn-japan-bridge',
+    tileSize: 512, encoding: 'terrarium',
+    attribution: '国土地理院 (GSI Japan). Processed with Mapterhorn (japan-bridge, interim).'
+  });
+  map.setTerrain(terrain);
   const attribution = map.getContainer().querySelector('.maplibregl-ctrl-attrib');
   if (attribution instanceof HTMLDetailsElement) attribution.open = false;
   map.on('moveend', showTiles);
   format.addEventListener('change', refresh);
+  terrainToggle.addEventListener('change', () => {
+    map.setTerrain(terrainToggle.checked ? terrain : null);
+    map.once('idle', refresh);
+  });
   area.addEventListener('change', () => {
     map.jumpTo(view());
     refresh();
   });
-  refresh();
+  map.once('idle', refresh);
 });
 
 measure.addEventListener('click', () => {

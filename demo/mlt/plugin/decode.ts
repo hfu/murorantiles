@@ -4,7 +4,8 @@ import * as THREE from 'three';
 export type Address = [number, number, number];
 type Part = string | number;
 
-export function decodeMesh(data: ArrayBuffer, [z, , y]: Address, partIndex: (part: Part) => number, materials: THREE.Material[]) {
+export function decodeMesh(data: ArrayBuffer, [z, x, y]: Address, partIndex: (part: Part) => number,
+  materials: THREE.Material[], groundAt?: (lngLat: [number, number]) => number | null) {
   const scene = new THREE.Group();
   let features = 0;
   let triangles = 0;
@@ -26,6 +27,38 @@ export function decodeMesh(data: ArrayBuffer, [z, , y]: Address, partIndex: (par
         vertices[i] = (geometry.vertices[i] - layer.extent / 2) * metres;
         vertices[i + 1] = geometry.vertices[i + 2] * zStep;
         vertices[i + 2] = (geometry.vertices[i + 1] - layer.extent / 2) * metres;
+      }
+
+      let groundedFeatures = 0;
+      let flatFeatures = groundAt ? 0 : layer.featureCount;
+      if (groundAt) {
+        if (!geometry.geometryOffsets || geometry.geometryOffsets.length !== layer.featureCount + 1) {
+          throw new Error('Missing per-feature mesh boundaries for terrain placement');
+        }
+        const worldTiles = 2 ** z;
+        for (let f = 0; f < layer.featureCount; f++) {
+          const start = geometry.geometryOffsets[f];
+          const end = geometry.geometryOffsets[f + 1];
+          if (start === end) continue;
+          let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+          for (let i = start; i < end; i++) {
+            const px = geometry.vertices[i * 3];
+            const py = geometry.vertices[i * 3 + 1];
+            minX = Math.min(minX, px); maxX = Math.max(maxX, px);
+            minY = Math.min(minY, py); maxY = Math.max(maxY, py);
+          }
+          const centreX = x + (minX + maxX) / (2 * layer.extent);
+          const centreY = y + (minY + maxY) / (2 * layer.extent);
+          const lng = centreX / worldTiles * 360 - 180;
+          const lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * centreY / worldTiles))) * 180 / Math.PI;
+          const elevation = groundAt([lng, lat]);
+          if (elevation === null || !Number.isFinite(elevation)) {
+            flatFeatures++;
+            continue;
+          }
+          for (let i = start; i < end; i++) vertices[i * 3 + 1] += elevation;
+          groundedFeatures++;
+        }
       }
 
       const part = layer.triangleValues.find(column => column.name === 'part');
@@ -73,8 +106,12 @@ export function decodeMesh(data: ArrayBuffer, [z, , y]: Address, partIndex: (par
       scene.add(new THREE.Mesh(mesh, materials));
       features += layer.featureCount;
       triangles += triangle;
+      scene.userData.groundedFeatures = (scene.userData.groundedFeatures ?? 0) + groundedFeatures;
+      scene.userData.flatFeatures = (scene.userData.flatFeatures ?? 0) + flatFeatures;
     }
     if (!scene.children.length) throw new Error('No v2 mesh layer');
+    scene.userData.mltFeatures = features;
+    scene.userData.mltTriangles = triangles;
     return { scene, features, triangles };
   } catch (error) {
     scene.traverse(node => { if (node instanceof THREE.Mesh) node.geometry.dispose(); });
