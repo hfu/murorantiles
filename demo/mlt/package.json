@@ -1,0 +1,21 @@
+{
+  "name": "murorantiles-mlt-experiment",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:pages": "vite build --mode pages"
+  },
+  "dependencies": {
+    "@maplibre/mlt-wasm": "0.4.0",
+    "maplibre-gl": "6.20.0",
+    "pmtiles": "4.4.0",
+    "three": "0.186.1"
+  },
+  "devDependencies": {
+    "@maplibre/mlt": "1.4.0",
+    "vite": "7.3.8",
+    "vite-plugin-wasm": "3.5.0"
+  }
+}

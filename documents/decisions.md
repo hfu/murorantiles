@@ -35,6 +35,8 @@ A compact log of durable project decisions. Each entry should state the choice, 
 | D027 | Use the blue-gray steel palette for Sapporo photo textures in MuroranTiles. Keep the light and dark detail from the source images. | In E039 the tower lattice and decks remained visible, while the steel texture fit the map palette. Revisit the tone after a mixed block test. | Decided for the Sapporo texture trial |
 | D028 | Slow through the Odori turn in the downtown Sapporo tour. Use a fixed pan to reveal the Red Brick Office. | E045 kept the flight moving through the corner with a lower peak bearing rate than the stop. E046 tuned that turn to 11.0°/s and checked the revised path against the PLATEAU mesh. | Decided for the downtown tour |
 
+| D029 | Keep raw Draco GLB as the product delivery path. Keep MLT v2 as an experiment while its mesh layout changes. | E049 measured gzip MLT at 24.6% more bytes on the matched LOD1 sample and 16.6% more across the city. MLT preserves identifiers and surface parts and reduces z13 bytes with aggregation. Keep testing when the useful attributes fit in a working budget of roughly twice the corresponding D archive. Compare lossless compression and repeat on matched Sapporo LOD2 solids. | Draft for owner review |
+
 ## Update discipline
 
 Do not turn every experiment into a permanent decision. Record measurements in `experiments.md`. When evidence changes a choice, add or amend a decision with the reason and link to the experiment.
