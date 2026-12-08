@@ -1,13 +1,13 @@
 {
   "D": {
     "tile_count": 55,
-    "total_bytes": 1137208,
-    "pmtiles_bytes": 1137787,
+    "total_bytes": 1196224,
+    "pmtiles_bytes": 1196804,
     "zoom_levels": [
       {
         "zoom": 16,
         "tile_count": 55,
-        "tile_payload_bytes": 1137208
+        "tile_payload_bytes": 1196224
       }
     ],
     "tiles": [

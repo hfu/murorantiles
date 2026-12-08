@@ -20,6 +20,8 @@
     #panel.minimized #tour-control { display: none; }
     #tour-control { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: center;
       gap: 6px; margin-top: 10px; padding-top: 9px; border-top: 1px solid #ffffff24; }
+    #tour-control[hidden] { display: none; }
+    #tour-control.sapporo { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     #tour-scenario { grid-column: 1 / -1; width: 100%; padding: 7px 9px; border: 1px solid #ffffff2b;
       border-radius: 7px; background: #172235; color: inherit; font: inherit; }
     #tour-play, #tour-speed, #route-toggle { min-width: 0; padding: 7px 4px; white-space: nowrap; }
@@ -60,7 +62,7 @@
       <select id="tour-scenario" aria-label="Tour route">
         <option value="scenic">Muroran landmarks</option>
         <option value="rail">Muroran Main Line</option>
-        <option value="cityhall">City Hall rooftop jump</option>
+        <option value="road">Higashi-Muroran streets</option>
       </select>
       <div id="tour-state" aria-live="polite">Steelworks · Tsukiji · Muroran Station · Cape Chikyu
         <input id="tour-progress" type="range" min="0" max="1000" step="1" value="0" aria-label="Tour position">
@@ -77,9 +79,10 @@
 
     const query = new URLSearchParams(location.search);
     const sapporo = query.get('city') === 'sapporo';
-    const corridor = sapporo && query.get('area') !== 'downtown';
-    const archiveStem = corridor ? './sapporo-sample/sapporo-central-south'
+    const towerSample = sapporo && query.get('tower') === '1';
+    const archiveStem = towerSample ? './sapporo-sample/tv-tower'
       : sapporo ? './sapporo-sample/sapporo-wide' : './muroran-citywide';
+    const streamSapporo = sapporo && !towerSample && query.get('area') !== 'downtown';
     const attribution = sapporo
       ? 'Source: MLIT PLATEAU, Sapporo City (FY2020). Converted to Draco GLB tiles.'
       : 'Source: MLIT PLATEAU, Muroran City (FY2022)';
@@ -87,7 +90,7 @@
     const stats = document.getElementById('stats');
     const panel = document.getElementById('panel');
     const toggle = document.getElementById('toggle');
-    if (sapporo) document.title = 'Sapporo Murorantiles';
+    if (sapporo) document.title = towerSample ? 'TV Tower Detail · Sapporo Murorantiles' : 'Sapporo Murorantiles';
     toggle.addEventListener('click', () => {
       const hidden = panel.classList.toggle('minimized');
       toggle.textContent = hidden ? '⌄' : '⌃';
@@ -104,13 +107,14 @@
     const map = new maplibregl.Map({
       container: 'map',
       style: 'https://stars.optgeo.org/style/bvmap-koicha-nightsky',
-      center: sapporo ? [141.350, 43.055] : [141.00443, 42.34316],
-      zoom: sapporo ? 15.5 : 14.03,
-      pitch: sapporo ? 55 : 48,
-      bearing: sapporo ? -20 : -18,
+      center: towerSample ? [141.35643, 43.06112]
+        : sapporo ? [141.350, 43.055] : [141.00443, 42.34316],
+      zoom: towerSample ? 17.5 : sapporo ? 15.5 : 14.03,
+      pitch: towerSample ? 60 : sapporo ? 55 : 48,
+      bearing: towerSample ? -25 : sapporo ? -20 : -18,
       minZoom: 7,
       maxZoom: 22,
-      maxPitch: 75,
+      maxPitch: sapporo && !towerSample ? 82 : 75,
       attributionControl: { compact: true, customAttribution: attribution },
       hash: 'map',
       canvasContextAttributes: { antialias: true }
@@ -125,14 +129,17 @@
     const tourState = document.getElementById('tour-state');
     const tourProgress = document.getElementById('tour-progress');
     if (sapporo) {
-      document.getElementById('tour-control').setAttribute('aria-label', 'Sapporo camera tour');
-      scenarioSelect.hidden = true;
+      const control = document.getElementById('tour-control');
+      control.setAttribute('aria-label', 'Sapporo camera tour');
+      control.classList.add('sapporo');
+      control.hidden = towerSample;
+      routeButton.hidden = true;
+      scenarioSelect.setAttribute('aria-label', 'Tour chapter');
+      scenarioSelect.replaceChildren();
+      tourButton.disabled = tourSpeedButton.disabled = tourProgress.disabled = true;
       tourButton.setAttribute('aria-label', 'Play the Sapporo tour');
-      tourState.firstChild.textContent = 'Odori Park · West to east';
+      tourState.firstChild.textContent = 'Loading tour…';
     }
-    const cityHallRoof = { center: [140.9737643, 42.3152062], elevation: 17.882 };
-    const cityHallPlaza = [140.97385, 42.31458];
-    let cityHallPlazaElevation;
     const scenicCameraPlan = [
       { name: 'Look over the steelworks', center: [140.992, 42.333], zoom: 15.8, pitch: 50 },
       { name: 'Follow the waterfront to Tsukiji', center: [140.979, 42.331], zoom: 16.1, pitch: 52 },
@@ -144,22 +151,8 @@
       { name: 'Sweep through the hillside district', center: [140.994, 42.319], zoom: 16.4, pitch: 51 },
       { name: 'Look toward Cape Chikyu', center: [140.996, 42.307], zoom: 15.9, pitch: 49 }
     ];
-    // Stay on the surveyed park axis. Height and view change independently.
-    const sapporoShots = [
-      { name: 'Descend into Odori Park', clearance: 72, pitch: 64, pan: 0 },
-      { name: 'Drop to the park', clearance: 33, pitch: 72, pan: -2 },
-      { name: 'Glide past the gardens', clearance: 28, pitch: 74, pan: -5 },
-      { name: 'Skim the city blocks', clearance: 28, pitch: 73, pan: 5 },
-      { name: 'Rise toward the TV tower', clearance: 53, pitch: 69, pan: 0 },
-      { name: 'Reveal the skyline', clearance: 145, pitch: 64, pan: 0 }
-    ];
-    const sapporoCameraPlan = sapporoShots.map((shot, i) => {
-      const t = i / (sapporoShots.length - 1);
-      return { ...shot, center: [THREE.MathUtils.lerp(141.338, 141.355, t),
-                                THREE.MathUtils.lerp(43.05884, 43.06096, t)] };
-    });
-    let cameraPlan = sapporo ? sapporoCameraPlan : scenicCameraPlan;
-    let currentScenario = sapporo ? 'sapporo' : 'scenic';
+    let cameraPlan = scenicCameraPlan;
+    let currentScenario = 'scenic';
     let tourRun = 0;
     let tourPlaying = false;
     let tourSpeed = 1;
@@ -175,26 +168,26 @@
       tourState.firstChild.textContent = message;
     }
 
-    tourSpeedButton.addEventListener('click', () => {
+    if (!sapporo) tourSpeedButton.addEventListener('click', () => {
       const speeds = [0.5, 1, 2, 4];
       tourSpeed = speeds[(speeds.indexOf(tourSpeed) + 1) % speeds.length];
       tourSpeedButton.textContent = tourSpeed + '×';
       tourSpeedButton.setAttribute('aria-label', 'Playback speed ' + tourSpeed + '×');
     });
-    tourProgress.addEventListener('input', () => {
+    if (!sapporo) tourProgress.addEventListener('input', () => {
       if (tourPlaying) stopTour('Scrubbing');
       clearCameraTrace();
       tourPosition = Number(tourProgress.value) / Number(tourProgress.max);
-      if (currentScenario === 'cityhall') setCityHallProgress(tourPosition);
-      else setRouteProgress(tourPosition);
+      setRouteProgress(tourPosition);
     });
-    scenarioSelect.addEventListener('change', async () => {
+    if (!sapporo) scenarioSelect.addEventListener('change', async () => {
       const scenario = scenarioSelect.value;
       stopTour('Route changed');
+      map.setMaxPitch(scenario === 'road' ? 82 : 75);
       scenarioSelect.disabled = tourButton.disabled = tourProgress.disabled = true;
       try {
         if (scenario === 'rail') await loadRailScenario();
-        else if (scenario === 'cityhall') await loadCityHallScenario();
+        else if (scenario === 'road') await loadRoadScenario();
         else {
           replaceCameraPlan(scenicCameraPlan, 'scenic');
           const first = scenicCameraPlan[0];
@@ -202,6 +195,7 @@
         }
       } catch (error) {
         scenarioSelect.value = 'scenic';
+        map.setMaxPitch(75);
         replaceCameraPlan(scenicCameraPlan, 'scenic');
         tourState.firstChild.textContent = 'Could not load the tour: ' + error.message;
       } finally {
@@ -232,8 +226,10 @@
       tourPosition = 0;
       tourProgress.max = 1000;
       tourProgress.value = 0;
+      tourButton.textContent = '▶ Play';
+      tourButton.setAttribute('aria-label', 'Play the tour');
       tourState.firstChild.textContent = scenario === 'rail' ? 'Muroran Main Line · Track route' :
-        scenario === 'cityhall' ? 'Roof 17.9 m · plaza ' + (cityHallPlazaElevation?.toFixed(1) || '…') + ' m' :
+        scenario === 'road' ? 'Higashi-Muroran · Street level' :
           'Steelworks · Tsukiji · Muroran Station · Cape Chikyu';
       routeButton.disabled = false;
       map.triggerRepaint();
@@ -249,14 +245,14 @@
 
     async function playTour() {
       if (tourPlaying) return stopTour();
-      if (currentScenario === 'cityhall') return playCityHallSequence();
       if (tourPosition >= 1) tourPosition = 0;
       const run = ++tourRun;
       tourPlaying = true;
       tourButton.textContent = '■ Stop';
       tourButton.setAttribute('aria-label', 'Stop the tour');
       startCameraTrace();
-      if (!await animateTour(tourPosition, sapporo ? 85000 : 180000, run, setRouteProgress) || run !== tourRun) return;
+      const duration = currentScenario === 'road' ? 55000 : 180000;
+      if (!await animateTour(tourPosition, duration, run, setRouteProgress) || run !== tourRun) return;
       tourPlaying = false;
       tourPosition = 1;
       tourProgress.value = 1000;
@@ -273,15 +269,16 @@
         const point = maplibregl.MercatorCoordinate.fromLngLat(shot.center, 0);
         return new THREE.Vector3((point.x - anchor.x) / anchorScale, 0, (point.y - anchor.y) / anchorScale);
       });
-      const curve = sapporo ? new THREE.LineCurve3(controls[0], controls.at(-1))
-        : new THREE.CatmullRomCurve3(controls, false, 'centripetal');
+      const road = currentScenario === 'road';
+      const curve = road ? null : new THREE.CatmullRomCurve3(controls, false, 'centripetal');
+      const samplesPerLeg = road ? 1 : 32;
       const stopDistances = [0];
-      const arcSamples = [{ distance: 0, point: curve.getPoint(0) }];
+      const arcSamples = [{ distance: 0, point: controls[0] }];
       let totalLength = 0;
       for (let i = 0; i < cameraPlan.length - 1; i++) {
-        let previous = curve.getPoint(i / (cameraPlan.length - 1));
-        for (let sample = 1; sample <= 32; sample++) {
-          const point = curve.getPoint((i + sample / 32) / (cameraPlan.length - 1));
+        let previous = curve ? curve.getPoint(i / (cameraPlan.length - 1)) : controls[i];
+        for (let sample = 1; sample <= samplesPerLeg; sample++) {
+          const point = curve ? curve.getPoint((i + sample / samplesPerLeg) / (cameraPlan.length - 1)) : controls[i + 1];
           const stepLength = point.distanceTo(previous);
           totalLength += stepLength;
           arcSamples.push({ distance: totalLength, point });
@@ -311,67 +308,17 @@
       setRouteProgress(0);
     }
 
-    async function loadCityHallScenario() {
-      map.setMaxZoom(22);
-      map.jumpTo({ center: cityHallRoof.center, zoom: 18, pitch: 0, bearing: 0 });
+    async function loadRoadScenario() {
+      const response = await fetch('./higashi-muroran-road.json');
+      if (!response.ok) throw new Error('Road centerline: ' + response.status);
+      const { geometry } = await response.json();
+      const plan = geometry.coordinates.map(center => ({
+        center, clearance: 7, pitch: 82, name: 'Higashi-Muroran · Street level'
+      }));
+      map.jumpTo({ center: plan[0].center, zoom: 17, pitch: 0, bearing: 0 });
       await waitForMapIdle();
-      cityHallPlazaElevation = map.queryTerrainElevation(cityHallPlaza, { exaggerated: false });
-      if (!Number.isFinite(cityHallPlazaElevation)) throw new Error('Could not read plaza elevation');
-      const plan = [
-        { name: 'Approach City Hall', center: [140.9737643, 42.31568], zoom: 17.5, pitch: 55 },
-        { name: 'City Hall roof', center: cityHallRoof.center, zoom: 18, pitch: 68 },
-        { name: 'Jump to the plaza', center: cityHallPlaza, zoom: 18, pitch: 50 }
-      ];
-      replaceCameraPlan(plan, 'cityhall');
-      tourState.firstChild.textContent = 'Roof 17.9 m · plaza ' + cityHallPlazaElevation.toFixed(1) + ' m';
-      map.jumpTo({ center: plan[0].center, zoom: plan[0].zoom, pitch: plan[0].pitch, bearing: 180 });
-    }
-
-    async function playCityHallSequence() {
-      if (tourPosition >= 1) tourPosition = 0;
-      const run = ++tourRun;
-      map.setMaxZoom(22);
-      tourPlaying = true;
-      tourButton.textContent = '■ Stop';
-      tourButton.setAttribute('aria-label', 'Stop the scene');
-      startCameraTrace();
-      if (!await animateTour(tourPosition, 9500, run, setCityHallProgress) || run !== tourRun) return;
-      tourPlaying = false;
-      tourPosition = 1;
-      tourProgress.value = 1000;
-      tourButton.textContent = '↻ Replay';
-      tourButton.setAttribute('aria-label', 'Replay the scene');
-      tourState.firstChild.textContent = 'Plaza reached';
-    }
-
-    function cityHallEyes() {
-      return [
-        { center: [140.9737643, 42.31568], altitude: cityHallRoof.elevation + 35, bearing: 180, pitch: 52 },
-        { center: cityHallRoof.center, altitude: cityHallRoof.elevation + 2, bearing: 180, pitch: 0 },
-        { center: cityHallPlaza, altitude: cityHallPlazaElevation + 2, bearing: 180, pitch: 18 }
-      ];
-    }
-
-    function setCityHallProgress(progress) {
-      const eyes = cityHallEyes();
-      const segment = progress <= 0.5 ? 0 : 1;
-      const t = progress <= 0.5 ? progress * 2 : (progress - 0.5) * 2;
-      const from = eyes[segment], to = eyes[segment + 1];
-      const eased = t * t * (3 - 2 * t);
-      const fromPoint = maplibregl.MercatorCoordinate.fromLngLat(from.center, 0);
-      const toPoint = maplibregl.MercatorCoordinate.fromLngLat(to.center, 0);
-      const center = new maplibregl.MercatorCoordinate(
-        THREE.MathUtils.lerp(fromPoint.x, toPoint.x, eased),
-        THREE.MathUtils.lerp(fromPoint.y, toPoint.y, eased), 0
-      ).toLngLat();
-      const altitude = THREE.MathUtils.lerp(from.altitude, to.altitude, eased) + (segment ? 16 * 4 * t * (1 - t) : 0);
-      const bearing = from.bearing + ((((to.bearing - from.bearing + 540) % 360) - 180) * eased);
-      const pitch = THREE.MathUtils.lerp(from.pitch, to.pitch, eased);
-      map.jumpTo(map.calculateCameraOptionsFromCameraLngLatAltRotation(center, altitude, bearing, pitch));
-      if (tourPlaying) recordCameraEye({ center, altitude, bearing, pitch });
-      tourPosition = progress;
-      tourProgress.value = Math.round(progress * Number(tourProgress.max));
-      tourState.firstChild.textContent = progress < 0.5 ? 'Roof approach · ' + Math.round(progress * 200) + '%' : 'Plaza jump · ' + Math.round((progress - 0.5) * 200) + '%';
+      replaceCameraPlan(plan, 'road');
+      setRouteProgress(0);
     }
 
     function railStateKind(state) {
@@ -544,8 +491,14 @@
     function pathBearing(path, progress, direction) {
       const lookAhead = Math.min(0.008, 50 / path.totalLength);
       const atEnd = direction > 0 ? progress >= 1 : progress <= 0;
-      const firstProgress = atEnd ? THREE.MathUtils.clamp(progress - direction * lookAhead, 0, 1) : progress;
-      const secondProgress = atEnd ? progress : THREE.MathUtils.clamp(progress + direction * lookAhead, 0, 1);
+      let firstProgress = atEnd ? THREE.MathUtils.clamp(progress - direction * lookAhead, 0, 1) : progress;
+      let secondProgress = atEnd ? progress : THREE.MathUtils.clamp(progress + direction * lookAhead, 0, 1);
+      if (currentScenario === 'road') {
+        // Set the heading from a fixed stretch of road, biased ahead of the eye.
+        const span = Math.min(1, 64 / path.totalLength);
+        firstProgress = THREE.MathUtils.clamp(progress - 20 / path.totalLength, 0, 1 - span);
+        secondProgress = firstProgress + span;
+      }
       const { lng: lon1, lat: lat1 } = pathLngLat(path, firstProgress);
       const { lng: lon2, lat: lat2 } = pathLngLat(path, secondProgress);
       const toRadians = Math.PI / 180;
@@ -570,8 +523,8 @@
       const { segment, fraction } = routeSegmentAt(path, progress);
       const point = pathLngLat(path, progress);
       const pitch = cameraValue('pitch', segment, fraction);
-      const bearing = pathBearing(path, progress, 1) + (sapporo ? cameraValue('pan', segment, fraction) : 0);
-      const options = currentScenario === 'rail' || currentScenario === 'sapporo'
+      const bearing = pathBearing(path, progress, 1);
+      const options = ['rail', 'road'].includes(currentScenario)
         ? jumpToEye(point, cameraValue('clearance', segment, fraction), bearing, pitch)
         : jumpToWithTerrainClearance({ center: point, zoom: cameraValue('zoom', segment, fraction), pitch, bearing });
       if (tourPlaying) recordCameraEye(options);
@@ -609,20 +562,19 @@
       });
     }
 
-    tourButton.addEventListener('click', playTour);
+    if (!sapporo) tourButton.addEventListener('click', playTour);
     const mapInput = map.getCanvasContainer();
     for (const type of ['pointerdown', 'wheel', 'keydown']) {
       mapInput.addEventListener(type, () => stopTour('Stopped by map input'), { capture: true, passive: true });
     }
 
-    const archiveUrl = new URL(corridor ? 'https://data.source.coop/smartmaps/foil4gr1/murorantiles/sapporo.pmtiles'
-      : archiveStem + '.pmtiles', location.href);
+    const sapporoRelease = './sapporo-sample/sapporo-citywide-data.json';
+    let archive;
+    let archiveUrl;
     const measure = query.get('measure') === '1';
     if (measure) {
-      archiveUrl.searchParams.set('run', String(Date.now()));
       performance.setResourceTimingBufferSize(5000);
     }
-    const archive = new pmtiles.PMTiles(archiveUrl.href);
     function formatBytes(value) {
       const units = ['B', 'KiB', 'MiB', 'GiB'];
       let size = value;
@@ -652,9 +604,9 @@
     let cameraPath;
     let firstSymbol;
     let tileManifest;
-    let shownLevel = -1;
+    let shownSetKey = '';
     let shownStats = '';
-    let requestedLevel;
+    let requestedSetKey;
     let loadToken = 0;
 
     function multiply4(a, b) {
@@ -757,14 +709,16 @@
       const opacity = opacityForZoom();
       for (const group of groups) group.traverse(node => {
         if (!node.isMesh) return;
-        const material = node.material;
         const transparent = opacity < 0.999;
-        if (material.transparent !== transparent) {
-          material.transparent = transparent;
-          material.depthWrite = !transparent;
-          material.needsUpdate = true;
+        const materials = Array.isArray(node.material) ? node.material : [node.material];
+        for (const material of materials) {
+          if (material.transparent !== transparent) {
+            material.transparent = transparent;
+            material.depthWrite = !transparent;
+            material.needsUpdate = true;
+          }
+          material.opacity = opacity;
         }
-        material.opacity = opacity;
       });
       map.triggerRepaint();
     }
@@ -855,37 +809,55 @@
       const scale = maplibregl.MercatorCoordinate.fromLngLat(center, targetElevation).meterInMercatorCoordinateUnits();
       const target = maplibregl.MercatorCoordinate.fromLngLat(center, targetElevation);
       return new maplibregl.MercatorCoordinate(
-        target.x + horizontal * Math.sin(bearing) * scale,
+        target.x - horizontal * Math.sin(bearing) * scale,
         target.y + horizontal * Math.cos(bearing) * scale,
         target.z + cameraDistance * Math.cos(pitch) * scale
       );
     }
 
+    function tilesForView(level) {
+      const rows = tileManifest.D.tiles.filter(row => row.zxy[0] === level);
+      if (!sapporo || towerSample) return rows;
+      const bounds = map.getBounds();
+      const northWest = maplibregl.MercatorCoordinate.fromLngLat(bounds.getNorthWest());
+      const southEast = maplibregl.MercatorCoordinate.fromLngLat(bounds.getSouthEast());
+      const span = 2 ** level;
+      const margin = 1;
+      const minX = Math.floor(northWest.x * span) - margin;
+      const maxX = Math.floor(southEast.x * span) + margin;
+      const minY = Math.floor(northWest.y * span) - margin;
+      const maxY = Math.floor(southEast.y * span) + margin;
+      return rows.filter(({ zxy: [, x, y] }) => x >= minX && x <= maxX && y >= minY && y <= maxY);
+    }
+
     async function showLevel(level) {
-      if (level === requestedLevel) return;
-      if (level === shownLevel) {
-        if (requestedLevel !== undefined) {
+      const rows = level === null ? [] : tilesForView(level);
+      const setKey = level === null ? 'below-z13' : level + ':' + rows.map(row => row.zxy.join('/')).join(',');
+      if (setKey === requestedSetKey) return;
+      if (setKey === shownSetKey) {
+        if (requestedSetKey !== undefined) {
           ++loadToken;
-          requestedLevel = undefined;
+          requestedSetKey = undefined;
           stats.textContent = shownStats;
         }
         return;
       }
       const token = ++loadToken;
-      requestedLevel = level;
+      requestedSetKey = setKey;
       if (level === null) {
         clearGroups();
-        shownLevel = null;
-        requestedLevel = undefined;
+        shownSetKey = setKey;
+        requestedSetKey = undefined;
         if (map.getLayer(mapLayer.id)) map.removeLayer(mapLayer.id);
         stats.textContent = shownStats = 'Below z13 · 2D map by bvmap';
         return;
       }
       if (!map.getLayer(mapLayer.id)) map.addLayer(mapLayer, firstSymbol);
-      const rows = tileManifest.D.tiles.filter(row => row.zxy[0] === level);
       if (!rows.length) {
-        stats.textContent = 'No GLB tiles at z' + level;
-        requestedLevel = undefined;
+        clearGroups();
+        shownSetKey = setKey;
+        stats.textContent = shownStats = 'No GLB tiles in this view';
+        requestedSetKey = undefined;
         return;
       }
       stats.textContent = 'z' + level + ' / ' + rows.length + ' tiles / Loading';
@@ -912,11 +884,19 @@
             return;
           }
           gltf.scene.traverse(node => {
-            if (node.isMesh) node.material = new THREE.MeshStandardMaterial({
-              color: '#b9c7d8', metalness: 0.42, roughness: 0.34, side: THREE.DoubleSide,
-              opacity: opacityForZoom(), transparent: opacityForZoom() < 0.999,
-              depthWrite: opacityForZoom() >= 0.999
-            });
+            if (!node.isMesh) return;
+            const opacity = opacityForZoom();
+            const materials = Array.isArray(node.material) ? node.material : [node.material];
+            for (const material of materials) {
+              material.color?.set('#b9c7d8');
+              material.metalness = 0.42;
+              material.roughness = 0.34;
+              material.side = THREE.DoubleSide;
+              material.opacity = opacity;
+              material.transparent = opacity < 0.999;
+              material.depthWrite = opacity >= 0.999;
+              material.needsUpdate = true;
+            }
           });
           const group = new THREE.Group();
           const origin = maplibregl.MercatorCoordinate.fromLngLat(tileCenter(z, x, y), 0);
@@ -934,21 +914,22 @@
           groups.push(group);
         }
         committed = true;
-        shownLevel = level;
+        shownSetKey = setKey;
         applyBuildingsOpacity();
         map.triggerRepaint();
-        stats.textContent = shownStats = 'z' + level + ' / ' + rows.length + ' tiles / ' + formatBytes(transferred) +
+        stats.textContent = shownStats = (towerSample ? 'TV Tower · LOD2 / ' : '') +
+          'z' + level + ' / ' + rows.length + (rows.length === 1 ? ' tile / ' : ' tiles / ') + formatBytes(transferred) +
           ' / ' + (decodeMs / 1000).toFixed(3) + ' s';
       } catch (error) {
         if (token === loadToken) stats.textContent = 'Load error: ' + error.message;
       } finally {
         draco.dispose();
-        if (token === loadToken) requestedLevel = undefined;
+        if (token === loadToken) requestedSetKey = undefined;
         if (!committed) for (const group of nextGroups) disposeScene(group);
       }
     }
 
-    function startCorridorTiles() {
+    function startViewportTiles() {
       const readyTiles = new Map();
       const retentionBytes = measure && query.get('cache') === '0' ? 0 : 2 * 1024 * 1024;
       const offscreen = new Map();
@@ -1093,8 +1074,19 @@
           const oldMaterials = new Set();
           gltf.scene.traverse(node => {
             if (!node.isMesh) return;
-            for (const original of [node.material].flat()) oldMaterials.add(original);
-            node.material = material;
+            const source = node.material;
+            const styled = [source].flat().map(original => {
+              if (original.map) {
+                original.color?.set('#b9c7d8');
+                original.metalness = 0.42;
+                original.roughness = 0.34;
+                original.side = THREE.DoubleSide;
+                return original;
+              }
+              oldMaterials.add(original);
+              return material;
+            });
+            node.material = Array.isArray(source) ? styled : styled[0];
           });
           for (const original of oldMaterials) original.dispose();
           const group = new THREE.Group();
@@ -1165,21 +1157,30 @@
       map.setTerrain({ source: 'mapterhorn-dem', exaggeration: 1 });
       applyCoastalStyle();
       firstSymbol = map.getStyle().layers.find(layer => layer.type === 'symbol')?.id;
-      mapLayer = new MuroranBuildingsLayer();
-      tileManifest = await fetch(archiveStem + '-data.json').then(response => {
+      const dataUrl = streamSapporo ? sapporoRelease : archiveStem + '-data.json';
+      tileManifest = await fetch(dataUrl).then(response => {
         if (!response.ok) throw new Error('Tile index failed: ' + response.status);
         return response.json();
       });
+      archiveUrl = new URL(streamSapporo
+        ? 'https://data.source.coop/smartmaps/foil4gr1/murorantiles/sapporo.pmtiles?v=' + tileManifest.version
+        : archiveStem + '.pmtiles', location.href);
+      if (measure) archiveUrl.searchParams.set('run', String(Date.now()));
+      archive = new pmtiles.PMTiles(archiveUrl.href);
+      mapLayer = new MuroranBuildingsLayer();
       stats.textContent = 'D / ' + tileManifest.D.tile_count + ' tiles / ' + formatBytes(tileManifest.D.pmtiles_bytes);
       map.on('zoom', applyBuildingsOpacity);
-      scenarioSelect.disabled = false;
-      if (corridor) {
+      if (!sapporo) scenarioSelect.disabled = false;
+      if (streamSapporo) {
         const header = await archive.getHeader();
         if (header.numAddressedTiles !== tileManifest.D.tile_count ||
             header.tileDataOffset + header.tileDataLength !== tileManifest.D.pmtiles_bytes) {
           throw new Error('The Sapporo archive and tile index do not match');
         }
-        startCorridorTiles();
+        loadSapporoTour().catch(error => {
+          tourState.firstChild.textContent = 'Tour unavailable: ' + error.message;
+        });
+        startViewportTiles();
         return;
       }
       map.on('zoomend', () => showLevel(activeZoomLevel()).catch(error => {
@@ -1189,6 +1190,19 @@
         stats.textContent = 'Load error: ' + error.message;
       });
     });
+
+    async function loadSapporoTour() {
+      const [{ attachSapporoTour }, camera, response] = await Promise.all([
+        import('./sapporo-sample/sapporo-tour.mjs'),
+        import('https://cdn.jsdelivr.net/gh/dwg7/michiyuki@v0.1.0/dist/michiyuki.js'),
+        fetch('./sapporo-sample/sapporo-street-roll.json')
+      ]);
+      if (!response.ok) throw new Error('Tour script failed: ' + response.status);
+      attachSapporoTour(map, {
+        play: tourButton, speed: tourSpeedButton, chapters: scenarioSelect,
+        position: tourProgress, caption: tourState.firstChild
+      }, await response.json(), camera);
+    }
     map.on('error', event => {
       if (event.error) stats.textContent = 'Map error: ' + event.error.message;
     });

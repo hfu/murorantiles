@@ -16,6 +16,7 @@ This compact inventory covers the tools and browser libraries used for the Muror
 | MapLibre GL JS | 6.20.0 | Map, basemap and WebGL2 custom-layer host | BSD-3-Clause |
 | Three.js | 0.186.1 | GLB loading and rendering in MapLibre's WebGL2 context | MIT |
 | PMTiles JS | 3.2.0 | HTTP Range reads from the building archive | BSD-3-Clause |
+| Michiyuki | 0.1.0 | Camera playback in the Sapporo viewer and offline shot compilation | CC0-1.0 |
 | Draco Web decoder | `https://www.gstatic.com/draco/v1/decoders/` | Decode the GLB Draco extension in the browser | Version is not pinned by this URL; see reduction notes |
 
 The repository's `LICENSE` is CC0 1.0 for project materials. It does not relicense PLATEAU data or third-party software. PLATEAU source data has separate use terms and attribution requirements.
@@ -38,3 +39,4 @@ The repository's `LICENSE` is CC0 1.0 for project materials. It does not relicen
 - [PMTiles reference implementations](https://github.com/protomaps/PMTiles)
 - [MapLibre GL JS](https://github.com/maplibre/maplibre-gl-js/blob/main/LICENSE.txt)
 - [Three.js](https://github.com/mrdoob/three.js/blob/dev/LICENSE)
+- [Michiyuki](https://github.com/dwg7/michiyuki/blob/v0.1.0/LICENSE)
