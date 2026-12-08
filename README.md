@@ -30,13 +30,13 @@ Display zoom and data zoom are separate:
 
 The highest data zoom is **z16**. Its measured horizontal displacement bound is 2.6 cm: 0.12 CSS px at display z18 and 1.88 px at z22. The viewer reuses z16 through z22. This allows a closer flight but adds no detail. The display cap is z22. The URL hash stores the map view.
 
-## Downtown Sapporo
+## Sapporo
 
 The full-city z16 archive has 55,906 PLATEAU buildings and 2,332 tiles. It is hosted at Source Cooperative. The viewer requests tiles in the map view plus a one-tile margin. The archive is **43.60 MiB**; see the [release record](documents/experiments.md#2026-12-08--sapporo-full-city-texture-release).
 
 The tour links the Clock Tower, TV Tower, Odori Park, Red Brick Office, Sapporo Station and an Asahiyama panorama. It plays with Michiyuki. The [TV Tower detail sample](docs/sapporo-sample/tv-tower.html) keeps one LOD2 building in a tiny local archive.
 
-The 55-tile downtown archive and 42,006-building corridor are earlier experiments, not the current citywide product. Their size and geometry comparisons remain in [E023](documents/experiments.md#e023--downtown-sapporo-and-the-matched-mvt-control) and [E026](documents/experiments.md#e026--central-to-south-sapporo-size-comparison). The official V3 tower leaf examined contained LOD1/2 features, despite its LOD3 label; see [E029](documents/experiments.md#e029--official-sapporo-tv-tower-detail-sample).
+The earlier 55-tile downtown map remains available with `?city=sapporo&area=downtown`. It covers 14,067 buildings, including 1,252 LOD2 solids. The 42,006-building corridor and downtown size comparisons remain in [E023](documents/experiments.md#e023--downtown-sapporo-and-the-matched-mvt-control) and [E026](documents/experiments.md#e026--central-to-south-sapporo-size-comparison). The official V3 tower leaf examined contained LOD1/2 features, despite its LOD3 label; see [E029](documents/experiments.md#e029--official-sapporo-tv-tower-detail-sample).
 
 ## What D delivers
 

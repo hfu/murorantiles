@@ -1036,6 +1036,8 @@ Both views rendered buildings. The first TV Tower view used 88% fewer archive re
 
 Keep the first implementation without an offscreen cache. Test a small cache of decoded meshes in a closer repeat-pan scenario with decoded-byte accounting before choosing a default. Source Cooperative request order and bounded concurrency were adapted from [Dorayaki](https://github.com/dwg7/dorayaki/blob/5d9ca6f1d9f38961b06df801b7952bb70b625aeb/demo/src/tile-streamer.ts).
 
+In the shared viewer candidate, rapid jumps between the two views sent cancellation to 12 obsolete jobs. The final Makomanai view loaded 28 tiles. Moving the view center east to longitude 141.354 kept those 28 tiles and added two requests. The boundary spot check showed buildings in both views. This checks one crossing at one pitch and viewport.
+
 ## E034 — Reuse decoded meshes on short pans
 
 Compared the published E033 logic against a local preview that keeps decoded offscreen meshes, with an 8 MiB geometry budget and a limit of 24 tiles. Measured on a 1280 × 720 browser using the Source Cooperative archive. Each condition started on a new page with a fresh archive query. The sequence was A–B–A–B–A, waiting for the selected tiles after each move. A is `#map=17/42.993/141.351/-25/60`. B is `#map=17/43.002/141.351/-25/60`. A and B held 28 and 27 tiles.
@@ -1048,6 +1050,8 @@ Compared the published E033 logic against a local preview that keeps decoded off
 Without the cache, the four moves after A took 5.757 s in total to prepare their selected sets. With the cache, they took 1.515 s. These are single runs and may include network variation. Counts include browser resource entries and do not isolate CDN bytes. Geometry memory is the size of distinct typed-array backing buffers within each retained GLB scene. This does not measure GPU allocation, browser working set or frame time. A smaller candidate budget of 2 MiB and 16 offscreen tiles would cover the observed 10 returning tiles, subject to broader checks.
 
 PR #7 deployed the 2 MiB and 16-tile cache. A short round trip in Pages returned four tiles from the cache with zero new requests or decodes.
+
+The downtown cache check used A–B–A–C–A at z17. A after B needed four requests and decodes with retention off and zero with retention on. A after C needed 20 requests and decodes off; with retention on, 14 returned from cache and six decoded. The observed retention peak was 2,087,352 B, below the 2 MiB limit, with 16 tiles retained after the final return. These are one-run browser observations; GPU memory was not measured.
 
 ## E035 — City Hall eye clearance and plaza framing
 

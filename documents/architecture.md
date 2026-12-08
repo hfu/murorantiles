@@ -41,9 +41,9 @@ GLB is standard glTF 2.0 with KHR_draco_mesh_compression. Three.js GLTFLoader an
 
 ## Browser and hosting
 
-The entry page is `docs/index.html`. Both cities share `docs/citywide.html`. Muroran reads its local multi-zoom D PMTiles archive. Sapporo reads the full-city z16 D archive from Source Cooperative and selects visible tiles plus one tile of margin from a versioned manifest. The map reads PMTiles through the PMTiles JS reader. The Stars bvmap-koicha-nightsky style and Mapterhorn Japan Bridge elevation tiles provide context. The water fill stays visible across overzoom. The sky and water palette follow [Dorayaki](https://github.com/dwg7/dorayaki/blob/d63dfcf9e0c6e24e55c7534c56492ef788944938/demo/src/main.ts#L382-L412). Sapporo's linked street and landmark tour uses Michiyuki.
+The entry page is `docs/index.html`. Both cities share `docs/citywide.html`. Muroran reads its local multi-zoom D PMTiles archive. Sapporo reads the full-city z16 D archive from Source Cooperative and selects visible tiles plus one tile of margin from a versioned manifest. Its loader limits concurrent work to six tiles and retains up to 2 MiB or 16 offscreen meshes. The map reads PMTiles through the PMTiles JS reader. The Stars bvmap-koicha-nightsky style and Mapterhorn Japan Bridge elevation tiles provide context. The water fill stays visible across overzoom. The sky and water palette follow [Dorayaki](https://github.com/dwg7/dorayaki/blob/d63dfcf9e0c6e24e55c7534c56492ef788944938/demo/src/main.ts#L382-L412). Sapporo's linked street and landmark tour uses Michiyuki.
 
-The four-tier Muroran archive is 8.34 MiB. The published Sapporo city archive is 43.60 MiB (2,332 z16 tiles). The prior 55-tile downtown archive and 33-mesh corridor remain small local experiments. The Sapporo viewer requests only nearby tiles; frame time and memory on lower-memory devices remain to be measured.
+The four-tier Muroran archive is 8.34 MiB. The published Sapporo city archive is 43.60 MiB (2,332 z16 tiles). The prior downtown and corridor archives remain small local experiments. Frame time and memory on lower-memory devices remain to be measured.
 
 ## Experiment history
 
